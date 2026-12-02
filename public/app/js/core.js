@@ -192,13 +192,59 @@ export function bindRows(root, rows, fn) {
 export function openUrl(url) { window.open(url, '_blank', 'noopener'); }
 
 // busca de pessoa com cadastro rápido
-export async function pessoaPicker(container, { name = 'cliente_id', value = null, label = 'Cliente' } = {}) {
+// seletor de cliente/fornecedor com busca digitada: nome, código (#ID), CPF/CNPJ ou telefone. "+" cadastra um novo.
+export async function pessoaPicker(container, { name = 'cliente_id', value = null, label = 'Cliente', required = true, disabled = false } = {}) {
   const pessoas = await get('/pessoas');
-  container.innerHTML = `<label>${esc(label)}<div style="display:flex;gap:8px;margin-top:7px"><select name="${name}" style="margin:0" required>
-    <option value="">Selecione…</option>${pessoas.map((p) => `<option value="${p.id}" ${p.id == value ? 'selected' : ''}>${esc(p.nome)}${p.cpf_cnpj ? ' · ' + esc(p.cpf_cnpj) : ''}</option>`).join('')}
-    </select><button type="button" class="btn ghost" data-new style="min-height:46px">Novo</button></div></label>`;
+  const sem = (x) => String(x || '').normalize('NFD').replace(/[̀-ͯ]/g, '').toLowerCase();
+  const dig = (x) => String(x || '').replace(/\D/g, '');
+  const rotulo = (p) => `${p.nome} · #${p.id}`;
+  const lid = `pp-${name}-${Math.random().toString(36).slice(2, 7)}`;
+  const atual = pessoas.find((p) => String(p.id) === String(value));
+  container.innerHTML = `<label for="${lid}-in">${esc(label)}</label>
+    <div class="pp" style="position:relative;display:flex;gap:8px;margin-top:7px">
+      <input type="hidden" name="${name}" value="${atual ? atual.id : ''}" ${required ? 'data-required' : ''}>
+      <input id="${lid}-in" type="search" role="combobox" aria-autocomplete="list" aria-expanded="false" aria-controls="${lid}-ls" autocomplete="off"
+        placeholder="Digite o nome, código, CPF/CNPJ ou telefone" value="${atual ? esc(rotulo(atual)) : ''}" style="margin:0;flex:1" ${disabled ? 'disabled title="Travado"' : ''}>
+      <button type="button" class="btn ghost" data-new aria-label="Novo cadastro" title="Novo cadastro" style="min-height:46px;min-width:46px;padding:0 12px;font-size:22px;line-height:1" ${disabled ? 'hidden' : ''}>+</button>
+      <ul id="${lid}-ls" role="listbox" hidden style="position:absolute;z-index:30;left:0;right:54px;top:calc(100% + 4px);max-height:300px;overflow:auto;margin:0;padding:4px;list-style:none;background:var(--surface);border:1px solid var(--line);border-radius:10px;box-shadow:0 10px 30px #0000001f"></ul>
+    </div>`;
+  const hid = container.querySelector(`[name="${name}"]`), inp = container.querySelector('[role=combobox]'), ls = container.querySelector('[role=listbox]');
+  let itens = [], ativo = -1;
+  const fechar = () => { ls.hidden = true; inp.setAttribute('aria-expanded', 'false'); inp.removeAttribute('aria-activedescendant'); ativo = -1; };
+  const marcar = (i) => {
+    ativo = i;
+    ls.querySelectorAll('li').forEach((li, k) => { const on = k === i; li.setAttribute('aria-selected', on); li.style.background = on ? 'var(--outline-hover)' : ''; if (on) li.scrollIntoView({ block: 'nearest' }); });
+    if (i >= 0) inp.setAttribute('aria-activedescendant', `${lid}-o${i}`);
+  };
+  const escolher = (p) => { hid.value = p.id; inp.value = rotulo(p); fechar(); hid.dispatchEvent(new Event('change', { bubbles: true })); };
+  const filtrar = () => {
+    const q = inp.value.trim();
+    const t = sem(q).replace(/^#/, ''), d = dig(q);
+    const termos = sem(q).split(/\s+/).filter(Boolean);
+    itens = !q ? pessoas.slice(0, 30) : pessoas.filter((p) => String(p.id) === t || termos.every((w) => sem(p.nome).includes(w)) || (d.length >= 3 && (dig(p.cpf_cnpj).includes(d) || dig(p.telefone).includes(d))))
+      .sort((a, b) => (String(b.id) === t) - (String(a.id) === t) || sem(a.nome).indexOf(termos[0] || '') - sem(b.nome).indexOf(termos[0] || '') || a.nome.localeCompare(b.nome)).slice(0, 30);
+    ls.innerHTML = itens.length ? itens.map((p, i) => `<li id="${lid}-o${i}" role="option" data-i="${i}" style="padding:9px 10px;border-radius:8px;cursor:pointer">
+        <div style="font-weight:600">${esc(p.nome)} <span class="muted" style="font-weight:500">#${p.id}</span></div>
+        <div class="small muted">${esc([p.cpf_cnpj, p.telefone, [p.cidade, p.uf].filter(Boolean).join('/')].filter(Boolean).join(' · ') || 'Sem CPF/telefone')}</div></li>`).join('')
+      : `<li class="small muted" style="padding:10px">Ninguém encontrado. Use o + para cadastrar.</li>`;
+    ls.hidden = false; inp.setAttribute('aria-expanded', 'true'); marcar(itens.length && q ? 0 : -1);
+  };
+  inp.addEventListener('input', () => { hid.value = ''; filtrar(); });
+  inp.addEventListener('focus', () => { if (!hid.value) filtrar(); else inp.select(); });
+  inp.addEventListener('keydown', (e) => {
+    if (e.key === 'ArrowDown') { e.preventDefault(); if (ls.hidden) filtrar(); marcar(Math.min(itens.length - 1, ativo + 1)); }
+    else if (e.key === 'ArrowUp') { e.preventDefault(); marcar(Math.max(0, ativo - 1)); }
+    else if (e.key === 'Enter') { if (!ls.hidden && itens[ativo]) { e.preventDefault(); escolher(itens[ativo]); } }
+    else if (e.key === 'Escape') { if (!ls.hidden) { e.preventDefault(); e.stopPropagation(); fechar(); } }
+  });
+  ls.addEventListener('mousedown', (e) => { const li = e.target.closest('li[data-i]'); if (li) { e.preventDefault(); escolher(itens[Number(li.dataset.i)]); } });
+  inp.addEventListener('blur', () => setTimeout(() => {
+    fechar();
+    const p = pessoas.find((x) => String(x.id) === hid.value);
+    if (p) inp.value = rotulo(p); // texto solto sem escolher não vale
+  }, 120));
   container.querySelector('[data-new]').onclick = async () => {
     const { pessoaForm } = await import('./pages/pessoas.js');
-    pessoaForm(null, async (id) => { await pessoaPicker(container, { name, value: id, label }); });
+    pessoaForm(null, async (id) => { await pessoaPicker(container, { name, value: id, label, required, disabled }); });
   };
 }

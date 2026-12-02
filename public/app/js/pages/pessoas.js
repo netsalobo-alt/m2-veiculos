@@ -53,10 +53,11 @@ export async function list(view) {
   setCrumbs('Clientes e fornecedores');
   view.innerHTML = `<div class="ph"><div><p class="eyebrow">COMERCIAL</p><h1>Clientes e fornecedores</h1><p>Quem compra e quem vende veículos para a loja.</p></div>
     <div class="acts"><button class="btn" id="novo">${icon('plus')}Novo cadastro</button></div></div>
-    <div class="filters"><input type="search" id="q" placeholder="Buscar por nome, CPF/CNPJ ou telefone" aria-label="Buscar"></div><div id="lst"></div>`;
+    <div class="filters"><input type="search" id="q" placeholder="Buscar por nome, código, CPF/CNPJ ou telefone" aria-label="Buscar"></div><div id="lst"></div>`;
   const load = async (q = '') => {
     const rows = await get('/pessoas?q=' + encodeURIComponent(q));
     view.querySelector('#lst').innerHTML = table([
+      { label: 'Cód.', html: (p) => `<span class="muted">#${p.id}</span>` },
       { label: 'Nome', html: (p) => `<div class="t1">${esc(p.nome)}</div><div class="t2">${p.tipo_pessoa === 'PJ' ? 'Pessoa jurídica' : 'Pessoa física'}</div>` },
       { label: 'CPF / CNPJ', key: 'cpf_cnpj' }, { label: 'Telefone', key: 'telefone' }, { label: 'E-mail', key: 'email' },
       { label: 'Cidade', html: (p) => esc([p.cidade, p.uf].filter(Boolean).join('/')) },
@@ -74,7 +75,7 @@ export async function detail(view, { id }) {
   const p = await get('/pessoas/' + id);
   setCrumbs('Clientes e fornecedores', p.nome);
   const wa = p.telefone ? `https://wa.me/${(p.telefone.replace(/\D/g, '').length <= 11 ? '55' : '') + p.telefone.replace(/\D/g, '')}` : null;
-  view.innerHTML = `<div class="ph"><div><p class="eyebrow">${p.tipo_pessoa === 'PJ' ? 'PESSOA JURÍDICA' : 'PESSOA FÍSICA'}</p><h1>${esc(p.nome)}</h1><p>${esc(p.cpf_cnpj || 'CPF/CNPJ não informado')}</p></div>
+  view.innerHTML = `<div class="ph"><div><p class="eyebrow">${p.tipo_pessoa === 'PJ' ? 'PESSOA JURÍDICA' : 'PESSOA FÍSICA'}</p><h1>${esc(p.nome)}</h1><p>Código #${p.id} · ${esc(p.cpf_cnpj || 'CPF/CNPJ não informado')}</p></div>
     <div class="acts">${wa ? `<a class="btn wa" href="${wa}" target="_blank" rel="noopener">${icon('wa')}WhatsApp</a>` : ''}<button class="btn ghost" id="ed">Editar</button><button class="btn danger" id="rm">Excluir</button></div></div>
     <div class="grid g-main"><section class="card"><h2>Dados</h2><dl class="dl">${[['Telefone', p.telefone], ['E-mail', p.email], ['RG / IE', p.rg], ['Nascimento', p.nascimento && dt(p.nascimento)], ['Estado civil', p.estado_civil], ['Profissão', p.profissao],
       ['Endereço', [p.endereco, p.numero, p.complemento].filter(Boolean).join(', ')], ['Bairro', p.bairro], ['Cidade', [p.cidade, p.uf].filter(Boolean).join('/')], ['CEP', p.cep]].map(([k, v]) => `<div><dt>${k}</dt><dd>${esc(v || '–')}</dd></div>`).join('')}</dl>
