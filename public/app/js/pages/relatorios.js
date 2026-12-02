@@ -35,7 +35,7 @@ function vendasHtml(r) {
   const t = r.total;
   return `<div class="grid g4">
     <div class="kpi dark"><div class="k">Faturamento</div><div class="v">${brl(t.valor)}</div><div class="s">${r.qtd} veículo(s)</div></div>
-    <div class="kpi"><div class="k">Lucro líquido</div><div class="v ${t.lucro < 0 ? 'neg' : ''}">${brl(t.lucro)}</div><div class="s">Margem ${pct(t.valor ? (t.lucro / t.valor) * 100 : null)}</div></div>
+    <div class="kpi"><div class="k">Lucro bruto</div><div class="v ${t.lucro < 0 ? 'neg' : ''}">${brl(t.lucro)}</div><div class="s">Margem ${pct(t.valor ? (t.lucro / t.valor) * 100 : null)}</div></div>
     <div class="kpi"><div class="k">Ticket médio</div><div class="v">${brl(r.ticket)}</div></div>
     <div class="kpi"><div class="k">Tempo médio até a venda</div><div class="v">${num(r.tempo_medio)} dias</div></div></div>
   <section class="card" style="margin-top:18px"><h2>Vendas no período</h2>${table([
