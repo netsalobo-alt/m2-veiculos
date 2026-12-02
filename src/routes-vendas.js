@@ -23,6 +23,26 @@ function waNumber(tel) {
   return n;
 }
 
+const descLanc = (label, pg) => `Venda ${label} – ${FORMAS[pg.forma] || pg.forma}${pg.descricao ? ' ' + pg.descricao : ''}`;
+const r2 = (x) => Math.round(Number(x || 0) * 100) / 100;
+const dataOk = (d) => /^\d{4}-\d{2}-\d{2}$/.test(String(d || '')) && !isNaN(new Date(d + 'T12:00:00'));
+
+// o que já aconteceu depois da venda e trava parte da edição
+function travasVenda(s) {
+  const nota = db.prepare("SELECT id, numero, status FROM notas_fiscais WHERE venda_id=? AND (status IN ('pendente','processando','autorizada')) ORDER BY id DESC").get(s.id) || null;
+  const comissao = db.prepare("SELECT * FROM lancamentos WHERE venda_id=? AND tipo='saida' AND categoria='Comissões' AND status<>'cancelado' ORDER BY id").get(s.id) || null;
+  const troca = s.veiculo_troca_id ? db.prepare('SELECT id, status FROM veiculos WHERE id=?').get(s.veiculo_troca_id) : null;
+  return {
+    nota, comissao, comissao_paga: !!(comissao && comissao.status === 'pago'), troca_vendida: !!(troca && troca.status === 'vendido'),
+    documentos: db.prepare('SELECT COUNT(*) n FROM documentos WHERE venda_id=?').get(s.id).n,
+  };
+}
+// formas de pagamento com a situação real do lançamento (pode ter sido baixado depois, no Financeiro)
+function pagamentosVenda(vendaId) {
+  return db.prepare(`SELECT p.*, l.status lanc_status, l.data_pagamento lanc_pago_em FROM venda_pagamentos p LEFT JOIN lancamentos l ON l.id=p.lancamento_id WHERE p.venda_id=? ORDER BY p.id`).all(vendaId)
+    .map((p) => ({ ...p, recebido: p.forma === 'troca' ? false : p.lancamento_id ? p.lanc_status === 'pago' : !!p.pago }));
+}
+
 module.exports = function (api, can) {
   // ---------------- vendas ----------------
   api.get('/vendas', can('vendas'), (req, res) => {
@@ -48,7 +68,10 @@ module.exports = function (api, can) {
       FROM vendas s JOIN pessoas c ON c.id=s.cliente_id LEFT JOIN users u ON u.id=s.vendedor_id WHERE s.id=?`).get(req.params.id);
     if (!s) return res.status(404).json({ error: 'Venda não encontrada.' });
     s.veiculo = enrich(db.prepare('SELECT * FROM veiculos WHERE id=?').get(s.veiculo_id));
-    s.pagamentos = db.prepare('SELECT * FROM venda_pagamentos WHERE venda_id=? ORDER BY id').all(s.id);
+    s.pagamentos = pagamentosVenda(s.id).map((p) => ({ ...p, pago: p.forma === 'troca' ? 1 : p.recebido ? 1 : 0 }));
+    const tv = travasVenda(s);
+    s.travas = { nota: tv.nota, comissao_paga: tv.comissao_paga, troca_vendida: tv.troca_vendida, documentos: tv.documentos };
+    s.historico = db.prepare('SELECT id,user_nome,alteracoes,motivo,criado_em FROM venda_historico WHERE venda_id=? ORDER BY id DESC').all(s.id).map((h) => ({ ...h, alteracoes: JSON.parse(h.alteracoes) }));
     s.troca = s.veiculo_troca_id ? db.prepare('SELECT id,marca,modelo,versao,placa,ano_mod,valor_compra FROM veiculos WHERE id=?').get(s.veiculo_troca_id) : null;
     s.documentos = db.prepare('SELECT id,titulo,tipo,status,criado_em,assinado_em FROM documentos WHERE venda_id=? ORDER BY id DESC').all(s.id);
     s.lancamentos = db.prepare('SELECT id,tipo,descricao,valor,vencimento,status FROM lancamentos WHERE venda_id=? ORDER BY vencimento').all(s.id);
@@ -83,16 +106,16 @@ module.exports = function (api, can) {
       }
       const vid = db.prepare(`INSERT INTO vendas(veiculo_id,cliente_id,vendedor_id,data_venda,valor_venda,valor_troca,veiculo_troca_id,financeira,comissao_valor,garantia_dias,observacoes)
         VALUES (?,?,?,?,?,?,?,?,?,?,?)`).run(v.id, b.cliente_id, b.vendedor_id || req.user.id, data, valor, troca ? Number(troca.valor) : 0, trocaId, b.financeira || null, Number(b.comissao_valor) || 0, b.garantia_dias ?? 90, b.observacoes || null).lastInsertRowid;
-      const insP = db.prepare('INSERT INTO venda_pagamentos(venda_id,forma,valor,vencimento,pago,descricao) VALUES (?,?,?,?,?,?)');
+      const insP = db.prepare('INSERT INTO venda_pagamentos(venda_id,forma,valor,vencimento,pago,descricao,lancamento_id) VALUES (?,?,?,?,?,?,?)');
       const insL = db.prepare(`INSERT INTO lancamentos(tipo,descricao,categoria,valor,vencimento,data_pagamento,status,conta_id,forma,veiculo_id,venda_id,pessoa_id,criado_por)
         VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?)`);
       const label = `${descVeiculo(v)}${v.placa ? ' (' + v.placa + ')' : ''}`;
       for (const pg of pags) {
         const pago = pg.forma === 'troca' ? 1 : pg.pago ? 1 : 0;
         const venc = pg.vencimento || data;
-        insP.run(vid, pg.forma, Number(pg.valor), venc, pago, pg.descricao || null);
-        if (pg.forma === 'troca') continue; // troca não movimenta caixa: vira veículo no estoque
-        insL.run('entrada', `Venda ${label} – ${FORMAS[pg.forma] || pg.forma}${pg.descricao ? ' ' + pg.descricao : ''}`, 'Venda de veículos', Number(pg.valor), venc, pago ? venc : null, pago ? 'pago' : 'pendente', conta && conta.id, pg.forma, v.id, vid, b.cliente_id, req.user.id);
+        // troca não movimenta caixa: vira veículo no estoque
+        const lid = pg.forma === 'troca' ? null : insL.run('entrada', descLanc(label, pg), 'Venda de veículos', Number(pg.valor), venc, pago ? venc : null, pago ? 'pago' : 'pendente', conta && conta.id, pg.forma, v.id, vid, b.cliente_id, req.user.id).lastInsertRowid;
+        insP.run(vid, pg.forma, Number(pg.valor), venc, pago, pg.descricao || null, lid);
       }
       if (Number(b.comissao_valor) > 0) {
         const vend = db.prepare('SELECT nome FROM users WHERE id=?').get(b.vendedor_id || req.user.id);
@@ -116,6 +139,147 @@ module.exports = function (api, can) {
       db.prepare("UPDATE veiculos SET status='disponivel', data_venda=NULL WHERE id=?").run(s.veiculo_id);
     })();
     res.json({ ok: true });
+  });
+
+  // editar venda: corrige o lançamento sem cancelar. Mexe nos lançamentos da própria venda; o que já foi
+  // recebido/pago fica como está. Veículo vendido não muda (para isso, cancelar e lançar de novo).
+  api.put('/vendas/:id', can('vendas'), (req, res) => {
+    if (!['admin', 'gerente'].includes(req.user.perfil)) throw bad('Apenas administradores ou gerentes podem editar vendas.', 403);
+    const s = db.prepare('SELECT * FROM vendas WHERE id=?').get(req.params.id);
+    if (!s) throw bad('Venda não encontrada.', 404);
+    if (s.status === 'cancelada') throw bad('Venda cancelada não pode ser editada.');
+    const b = req.body || {};
+    if (b.veiculo_id != null && Number(b.veiculo_id) !== s.veiculo_id) throw bad('Para trocar o veículo vendido, cancele a venda e lance de novo.');
+    const tv = travasVenda(s);
+    const novo = {
+      cliente_id: Number(b.cliente_id) || s.cliente_id,
+      vendedor_id: b.vendedor_id ? Number(b.vendedor_id) : s.vendedor_id,
+      data_venda: b.data_venda || s.data_venda,
+      valor_venda: b.valor_venda == null ? s.valor_venda : r2(b.valor_venda),
+      garantia_dias: b.garantia_dias == null || b.garantia_dias === '' ? s.garantia_dias : Math.max(0, parseInt(b.garantia_dias, 10) || 0),
+      financeira: b.financeira === undefined ? s.financeira : (String(b.financeira || '').trim() || null),
+      comissao_valor: b.comissao_valor == null ? (s.comissao_valor || 0) : r2(b.comissao_valor),
+      observacoes: b.observacoes === undefined ? s.observacoes : (String(b.observacoes || '').trim() || null),
+    };
+    if (!dataOk(novo.data_venda)) throw bad('Data da venda inválida.');
+    if (!(novo.valor_venda > 0)) throw bad('Informe o valor da venda.');
+    if (novo.comissao_valor < 0) throw bad('A comissão não pode ser negativa.');
+    const cli = db.prepare('SELECT id, nome FROM pessoas WHERE id=?').get(novo.cliente_id);
+    if (!cli) throw bad('Cliente não encontrado.');
+    const vend = novo.vendedor_id ? db.prepare('SELECT id, nome FROM users WHERE id=?').get(novo.vendedor_id) : null;
+    if (novo.vendedor_id && !vend) throw bad('Vendedor não encontrado.');
+    // NF-e aprovada (ou em processamento): cliente e valor estão na nota
+    if (tv.nota && (novo.cliente_id !== s.cliente_id || Math.abs(novo.valor_venda - s.valor_venda) > 0.009)) {
+      throw bad(tv.nota.status === 'autorizada'
+        ? `Esta venda tem a NF-e nº ${tv.nota.numero} aprovada com o cliente e o valor atuais. Cancele a nota em Fiscal → NF-e, corrija a venda e emita de novo.`
+        : 'Esta venda tem uma NF-e em processamento. Aguarde o resultado antes de mudar cliente ou valor.');
+    }
+    if (tv.comissao_paga && Math.abs(novo.comissao_valor - (tv.comissao.valor || 0)) > 0.009) throw bad('A comissão desta venda já foi paga e não pode mudar de valor. Para corrigir, estorne o pagamento em Financeiro.');
+
+    // formas de pagamento
+    const atuais = pagamentosVenda(s.id);
+    const porId = new Map(atuais.map((p) => [p.id, p]));
+    const enviados = Array.isArray(b.pagamentos) ? b.pagamentos.map((p) => ({
+      id: p.id ? Number(p.id) : null, forma: String(p.forma || ''), valor: r2(p.valor), vencimento: p.vencimento || novo.data_venda, pago: !!p.pago && p.pago !== '0', descricao: String(p.descricao || '').trim() || null,
+    })).filter((p) => p.valor > 0 || p.id) : atuais.map((p) => ({ ...p, pago: p.forma === 'troca' || p.recebido }));
+    const FORM = Object.keys(FORMAS);
+    for (const p of enviados) {
+      if (p.id && !porId.has(p.id)) throw bad('Forma de pagamento não pertence a esta venda.');
+      if (!FORM.includes(p.forma)) throw bad('Forma de pagamento inválida.');
+      if (!(p.valor > 0)) throw bad('Informe o valor de cada forma de pagamento.');
+      if (!dataOk(p.vencimento)) throw bad('Vencimento inválido em uma das formas de pagamento.');
+    }
+    const fmt = (p) => `${FORMAS[p.forma] || p.forma} ${brl(p.valor)}${p.descricao ? ' (' + p.descricao + ')' : ''}`;
+    for (const a of atuais) {
+      const e = enviados.find((x) => x.id === a.id);
+      if (a.recebido) {
+        if (!e) throw bad(`O pagamento ${fmt(a)} já foi recebido e não pode ser removido. Para mudar, estorne o recebimento em Financeiro.`);
+        if (e.forma !== a.forma || Math.abs(e.valor - a.valor) > 0.009) throw bad(`O pagamento ${fmt(a)} já foi recebido: forma e valor não podem mudar. Para mudar, estorne o recebimento em Financeiro.`);
+      }
+      if (a.forma === 'troca') {
+        if (!e || e.forma !== 'troca') throw bad('O veículo recebido na troca não pode ser removido pela edição. Para desfazer a troca, cancele a venda.');
+        if (tv.troca_vendida && Math.abs(e.valor - a.valor) > 0.009) throw bad('O veículo da troca já foi vendido: o valor da troca não pode mudar.');
+      }
+    }
+    for (const e of enviados) {
+      if (e.forma === 'troca' && !(e.id && porId.get(e.id).forma === 'troca')) throw bad('Não dá para incluir um veículo na troca pela edição (ele precisa entrar no estoque). Cancele a venda e lance de novo com a troca.');
+      if (e.id && porId.get(e.id).forma === 'troca' && e.forma !== 'troca') throw bad('A forma "Veículo na troca" não pode ser trocada por outra.');
+    }
+    for (const e of enviados) if (e.id && porId.get(e.id).recebido) e.pago = true; // desfazer recebimento é pelo Financeiro (estorno)
+    const soma = r2(enviados.reduce((t, p) => t + p.valor, 0));
+    if (Math.abs(soma - novo.valor_venda) > 0.009) throw bad(`A soma das formas de pagamento (${brl(soma)}) precisa ser igual ao valor da venda (${brl(novo.valor_venda)}).`);
+
+    // o que mudou (para o histórico)
+    const alt = [];
+    const nomeU = (id) => (id ? (db.prepare('SELECT nome FROM users WHERE id=?').get(id) || {}).nome || `#${id}` : '–');
+    const nomeP = (id) => (db.prepare('SELECT nome FROM pessoas WHERE id=?').get(id) || {}).nome || `#${id}`;
+    const dif = (label, antes, depois) => { if (String(antes ?? '') !== String(depois ?? '')) alt.push({ campo: label, antes: antes ?? '', depois: depois ?? '' }); };
+    dif('Cliente', nomeP(s.cliente_id), cli.nome);
+    dif('Vendedor', nomeU(s.vendedor_id), vend ? vend.nome : '–');
+    dif('Data da venda', dataBR(s.data_venda), dataBR(novo.data_venda));
+    dif('Valor da venda', brl(s.valor_venda), brl(novo.valor_venda));
+    dif('Garantia', `${s.garantia_dias} dias`, `${novo.garantia_dias} dias`);
+    dif('Financeira', s.financeira || '', novo.financeira || '');
+    dif('Comissão', brl(s.comissao_valor || 0), brl(novo.comissao_valor));
+    dif('Observações', s.observacoes || '', novo.observacoes || '');
+    const linhaPg = (p) => `${fmt(p)} · venc. ${dataBR(p.vencimento)}${p.forma === 'troca' ? '' : (p.recebido ?? p.pago) ? ' · recebido' : ' · a receber'}`;
+    const antesPg = atuais.map(linhaPg).join('\n'), depoisPg = enviados.map((p) => linhaPg({ ...p, recebido: p.pago })).join('\n');
+    if (antesPg !== depoisPg) alt.push({ campo: 'Formas de pagamento', antes: antesPg, depois: depoisPg });
+    if (!alt.length) return res.json({ ok: true, alterou: false });
+
+    const v = db.prepare('SELECT * FROM veiculos WHERE id=?').get(s.veiculo_id);
+    const label = `${descVeiculo(v)}${v.placa ? ' (' + v.placa + ')' : ''}`;
+    const conta = require('./db').contaPadrao();
+    db.transaction(() => {
+      db.prepare('UPDATE vendas SET cliente_id=?, vendedor_id=?, data_venda=?, valor_venda=?, garantia_dias=?, financeira=?, comissao_valor=?, observacoes=? WHERE id=?')
+        .run(novo.cliente_id, novo.vendedor_id, novo.data_venda, novo.valor_venda, novo.garantia_dias, novo.financeira, novo.comissao_valor, novo.observacoes, s.id);
+      db.prepare('UPDATE veiculos SET data_venda=? WHERE id=?').run(novo.data_venda, s.veiculo_id);
+      const insL = db.prepare(`INSERT INTO lancamentos(tipo,descricao,categoria,valor,vencimento,data_pagamento,status,conta_id,forma,veiculo_id,venda_id,pessoa_id,criado_por) VALUES ('entrada',?,'Venda de veículos',?,?,?,?,?,?,?,?,?,?)`);
+      for (const a of atuais) {
+        const e = enviados.find((x) => x.id === a.id);
+        if (!e) { // removido (só os não recebidos chegam aqui)
+          if (a.lancamento_id) db.prepare("UPDATE lancamentos SET status='cancelado' WHERE id=? AND status<>'pago'").run(a.lancamento_id);
+          db.prepare('DELETE FROM venda_pagamentos WHERE id=?').run(a.id);
+          continue;
+        }
+        if (a.forma === 'troca') {
+          db.prepare('UPDATE venda_pagamentos SET valor=?, vencimento=?, descricao=?, pago=1 WHERE id=?').run(e.valor, e.vencimento, e.descricao, a.id);
+          db.prepare('UPDATE vendas SET valor_troca=? WHERE id=?').run(e.valor, s.id);
+          db.prepare('UPDATE veiculos SET valor_compra=?, fornecedor_id=? WHERE id=?').run(e.valor, novo.cliente_id, s.veiculo_troca_id);
+          continue;
+        }
+        if (a.recebido) { // já recebido: só descrição e cliente
+          db.prepare('UPDATE venda_pagamentos SET descricao=?, pago=1 WHERE id=?').run(e.descricao, a.id);
+          if (a.lancamento_id) db.prepare('UPDATE lancamentos SET descricao=?, pessoa_id=? WHERE id=?').run(descLanc(label, e), novo.cliente_id, a.lancamento_id);
+          continue;
+        }
+        db.prepare('UPDATE venda_pagamentos SET forma=?, valor=?, vencimento=?, pago=?, descricao=? WHERE id=?').run(e.forma, e.valor, e.vencimento, e.pago ? 1 : 0, e.descricao, a.id);
+        const l = a.lancamento_id && db.prepare("SELECT id FROM lancamentos WHERE id=? AND status<>'cancelado'").get(a.lancamento_id);
+        if (l) db.prepare('UPDATE lancamentos SET descricao=?, valor=?, vencimento=?, forma=?, pessoa_id=?, status=?, data_pagamento=? WHERE id=?')
+          .run(descLanc(label, e), e.valor, e.vencimento, e.forma, novo.cliente_id, e.pago ? 'pago' : 'pendente', e.pago ? e.vencimento : null, l.id);
+        else {
+          const lid = insL.run(descLanc(label, e), e.valor, e.vencimento, e.pago ? e.vencimento : null, e.pago ? 'pago' : 'pendente', conta, e.forma, v.id, s.id, novo.cliente_id, req.user.id).lastInsertRowid;
+          db.prepare('UPDATE venda_pagamentos SET lancamento_id=? WHERE id=?').run(lid, a.id);
+        }
+      }
+      for (const e of enviados.filter((x) => !x.id)) {
+        const lid = insL.run(descLanc(label, e), e.valor, e.vencimento, e.pago ? e.vencimento : null, e.pago ? 'pago' : 'pendente', conta, e.forma, v.id, s.id, novo.cliente_id, req.user.id).lastInsertRowid;
+        db.prepare('INSERT INTO venda_pagamentos(venda_id,forma,valor,vencimento,pago,descricao,lancamento_id) VALUES (?,?,?,?,?,?,?)').run(s.id, e.forma, e.valor, e.vencimento, e.pago ? 1 : 0, e.descricao, lid);
+      }
+      // demais lançamentos de entrada da venda acompanham o cliente
+      db.prepare("UPDATE lancamentos SET pessoa_id=? WHERE venda_id=? AND tipo='entrada'").run(novo.cliente_id, s.id);
+      // comissão
+      const descCom = `Comissão ${vend ? vend.nome : ''} – venda ${label}`;
+      const c = tv.comissao;
+      if (c && c.status !== 'pago') {
+        if (novo.comissao_valor > 0) db.prepare('UPDATE lancamentos SET valor=?, descricao=?, vencimento=? WHERE id=?').run(novo.comissao_valor, descCom, novo.data_venda, c.id);
+        else db.prepare("UPDATE lancamentos SET status='cancelado' WHERE id=?").run(c.id);
+      } else if (c) db.prepare('UPDATE lancamentos SET descricao=? WHERE id=?').run(descCom, c.id);
+      else if (novo.comissao_valor > 0) db.prepare(`INSERT INTO lancamentos(tipo,descricao,categoria,valor,vencimento,status,conta_id,veiculo_id,venda_id,criado_por) VALUES ('saida',?,'Comissões',?,?,'pendente',?,?,?,?)`)
+        .run(descCom, novo.comissao_valor, novo.data_venda, conta, v.id, s.id, req.user.id);
+      db.prepare('INSERT INTO venda_historico(venda_id,user_id,user_nome,alteracoes,motivo) VALUES (?,?,?,?,?)').run(s.id, req.user.id, req.user.nome, JSON.stringify(alt), String(b.motivo || '').trim().slice(0, 500) || null);
+    })();
+    res.json({ ok: true, alterou: true, alteracoes: alt, documentos: tv.documentos });
   });
 
   // ---------------- modelos ----------------

@@ -1,4 +1,4 @@
-import { get, post, esc, brl, num, pct, dt, dth, today, monthStart, can, state, modal, toast, fail, field, moneyField, selectField, areaField, table, bindRows, vdesc, CATEG, FORMAS, pill, icon, parseMoney, moneyInput, pessoaPicker, formData, statusVeic } from '../core.js';
+import { api, get, post, esc, brl, num, pct, dt, dth, today, monthStart, can, state, modal, toast, fail, field, moneyField, selectField, areaField, table, bindRows, vdesc, CATEG, FORMAS, pill, icon, parseMoney, moneyInput, pessoaPicker, formData, statusVeic } from '../core.js';
 import { setCrumbs } from '../main.js';
 import { gerarDocumento } from './documentos.js';
 
@@ -198,7 +198,8 @@ export async function detail(view, { id, params }) {
   view.innerHTML = `<div class="ph"><div><p class="eyebrow">VENDA Nº ${s.id} · ${dt(s.data_venda)}</p><h1>${esc(vdesc(v))}</h1>
       <p>${canc ? pill('Cancelada', 'bad') : pill('Concluída', 'ok')} · ${esc(s.cliente_nome)} · vendedor ${esc(s.vendedor_nome || '–')}</p></div>
     <div class="acts">${!canc && can('fiscal') ? `<button class="btn black" id="nfe">${icon('doc')}NF-e</button>` : ''}${!canc ? `<button class="btn" id="contrato">${icon('doc')}Gerar contrato</button><button class="btn ghost" id="recibo">Recibo de pagamento</button><button class="btn ghost" id="outro">Outro documento</button>` : ''}
-      ${!canc && ['admin', 'gerente'].includes(state.user.perfil) ? '<button class="btn danger" id="cancelar">Cancelar venda</button>' : ''}</div></div>
+      ${!canc && ['admin', 'gerente'].includes(state.user.perfil) ? `<a class="btn ghost" href="#/venda/${s.id}/editar">Editar venda</a><button class="btn danger" id="cancelar">Cancelar venda</button>` : ''}</div></div>
+    ${params.editado ? `<div class="alert info">Venda corrigida.${s.travas && s.travas.documentos ? ' Os documentos gerados antes da correção (contrato, recibo…) continuam com os dados antigos: gere de novo os que ainda vão ser usados.' : ''}</div>` : ''}
     ${params.novo ? '<div class="alert info">Venda registrada. Próximo passo: gere o contrato e envie para assinatura por WhatsApp ou e-mail.</div>' : ''}
     <div class="grid g-main">
       <div class="stack">
@@ -212,6 +213,9 @@ export async function detail(view, { id, params }) {
           <a class="linkbtn" href="#/veiculo/${s.troca.id}">Abrir no estoque</a></section>` : ''}
         <section class="card"><div class="card-h"><h2>Documentos</h2></div>${table([{ label: 'Documento', key: 'titulo' }, { label: 'Criado', html: (d) => dth(d.criado_em) },
           { label: 'Situação', html: (d) => (d.assinado_em ? pill('Assinado', 'ok') : d.status === 'enviado' ? pill('Aguardando assinatura', 'warn') : pill('Gerado')) }], s.documentos, { onRow: true, empty: 'Nenhum documento gerado ainda.' })}</section>
+        ${s.historico && s.historico.length ? `<section class="card"><h2>Histórico de correções</h2>${s.historico.map((h) => `<div style="padding:10px 0;border-bottom:1px solid var(--line-header)">
+            <div class="small"><strong>${esc(h.user_nome || '—')}</strong> · ${dth(h.criado_em)}${h.motivo ? ` · <span class="muted">${esc(h.motivo)}</span>` : ''}</div>
+            ${h.alteracoes.map((a) => `<div class="small" style="margin-top:4px"><strong>${esc(a.campo)}:</strong> <span class="muted" style="white-space:pre-line;text-decoration:line-through">${esc(a.antes || '(vazio)')}</span> → <span style="white-space:pre-line">${esc(a.depois || '(vazio)')}</span></div>`).join('')}</div>`).join('')}</section>` : ''}
         ${s.observacoes ? `<section class="card"><h2>Observações</h2><p class="muted" style="white-space:pre-line;margin:0">${esc(s.observacoes)}</p></section>` : ''}
       </div>
       <aside class="stack">
@@ -239,4 +243,91 @@ export async function detail(view, { id, params }) {
     submitLabel: 'Cancelar venda',
     onSubmit: async (d) => { await post(`/vendas/${s.id}/cancelar`, d); toast('Venda cancelada.'); detail(view, { id, params: {} }); },
   }));
+}
+
+// ------------------------------------------------------------------ editar venda (corrigir sem cancelar)
+export async function editar(view, { id }) {
+  const [s, vendedores] = await Promise.all([get('/vendas/' + id), get('/usuarios/vendedores')]);
+  const v = s.veiculo;
+  setCrumbs('Vendas', `Editar venda nº ${s.id}`);
+  if (s.status === 'cancelada' || !['admin', 'gerente'].includes(state.user.perfil)) { location.hash = `#/venda/${s.id}`; return; }
+  const t = s.travas || {};
+  const notaTrava = !!t.nota;
+  if (!vendedores.some((u) => u.id === s.vendedor_id) && s.vendedor_id) vendedores.push({ id: s.vendedor_id, nome: s.vendedor_nome || `#${s.vendedor_id}` });
+  const FORMAS_NOVAS = Object.fromEntries(Object.entries(FORMAS).filter(([k]) => k !== 'troca'));
+  view.innerHTML = `<div class="ph"><div><p class="eyebrow">VENDA Nº ${s.id}</p><h1>Editar venda</h1><p>${esc(vdesc(v))}${v.placa ? ' · ' + esc(v.placa) : ''}. Corrija o que foi lançado errado; os lançamentos financeiros da venda são ajustados juntos.</p></div></div>
+  ${notaTrava ? `<div class="alert" style="margin-bottom:14px"><strong>${t.nota.status === 'autorizada' ? `NF-e nº ${t.nota.numero} aprovada` : 'NF-e em processamento'}:</strong> cliente e valor da venda estão na nota e ficam travados. Para mudá-los, cancele a nota em Fiscal → NF-e, corrija a venda e emita de novo.</div>` : ''}
+  <form id="fe" novalidate><div class="grid g-main">
+    <div class="stack">
+      <section class="card"><h2>Cliente e venda</h2><div class="form-grid">
+        <div class="c8" id="cli"></div>
+        ${selectField('Vendedor', 'vendedor_id', vendedores.map((u) => [u.id, u.nome]), s.vendedor_id, { cls: 'c4' })}
+        ${field('Data da venda', 'data_venda', s.data_venda, { type: 'date', cls: 'c4' })}
+        ${moneyField('Valor da venda', 'valor_venda', s.valor_venda, { cls: 'c4', attrs: `required ${notaTrava ? 'readonly title="Travado pela NF-e"' : ''}` })}
+        ${field('Garantia (dias)', 'garantia_dias', s.garantia_dias, { type: 'number', cls: 'c4', attrs: 'min="0"' })}
+        <p class="hint c12">Veículo vendido não muda pela edição. Se o veículo estiver errado, cancele a venda e lance de novo.</p>
+      </div></section>
+      <section class="card"><div class="card-h"><h2>Formas de pagamento</h2><button type="button" class="btn sm ghost" id="add-p">${icon('plus')}Adicionar</button></div>
+        <p class="small muted" style="margin:-4px 0 8px">Pagamentos já recebidos ficam travados (forma e valor). Para mudá-los, estorne o recebimento em Financeiro.</p>
+        <div id="pags"></div>
+        <div class="kv total" style="margin-top:12px"><span>Soma dos pagamentos</span><strong id="soma">R$ 0,00</strong></div>
+        <p class="small" id="dif" style="margin:4px 0 0"></p>
+      </section>
+    </div>
+    <aside class="stack">
+      <section class="card"><h2>Complementos</h2><div class="form-grid">
+        ${field('Financeira / banco', 'financeira', s.financeira || '', { cls: 'c12' })}
+        ${moneyField('Comissão do vendedor', 'comissao_valor', s.comissao_valor || 0, { cls: 'c12', attrs: t.comissao_paga ? 'readonly title="Comissão já paga"' : '', hint: t.comissao_paga ? 'Já paga: o valor não muda pela edição.' : 'Ajusta a conta a pagar da comissão.' })}
+        ${areaField('Observações', 'observacoes', s.observacoes || '', { rows: 3 })}</div></section>
+      <section class="card"><h2>Motivo da correção</h2>${areaField('', 'motivo', '', { rows: 2 })}<p class="hint" style="margin:4px 0 0">Fica no histórico da venda, com o que mudou, quem e quando.</p></section>
+      <button class="btn full" type="submit">Salvar correção</button>
+      <a class="btn ghost full" href="#/venda/${s.id}">Voltar sem salvar</a>
+    </aside>
+  </div></form>`;
+  const f = view.querySelector('#fe');
+  await pessoaPicker(f.querySelector('#cli'), { name: 'cliente_id', value: s.cliente_id, label: 'Cliente (comprador)' });
+  if (notaTrava) { const sel = f.querySelector('[name=cliente_id]'); sel.disabled = true; sel.title = 'Travado pela NF-e'; const nb = f.querySelector('#cli [data-new]'); if (nb) nb.hidden = true; }
+  const pagsEl = f.querySelector('#pags');
+  const valorEl = f.querySelector('[name=valor_venda]');
+  const pagRow = (p = {}) => {
+    const travado = !!p.recebido, troca = p.forma === 'troca';
+    const div = document.createElement('div');
+    div.className = 'form-grid pag'; if (p.id) div.dataset.id = p.id;
+    div.style.cssText = 'align-items:end;padding:6px 0 12px;border-bottom:1px solid var(--line-header)';
+    const formaHtml = travado || troca
+      ? `<label class="c3">Forma<input value="${esc(FORMAS[p.forma] || p.forma)}" readonly><input type="hidden" name="forma" value="${esc(p.forma)}"></label>`
+      : selectField('Forma', 'forma', FORMAS_NOVAS, p.forma || 'pix', { cls: 'c3' });
+    const valorRO = travado || (troca && t.troca_vendida);
+    div.innerHTML = `${formaHtml}
+      ${moneyField('Valor', 'valor', p.valor, { cls: 'c3', attrs: valorRO ? `readonly title="${troca ? 'O veículo da troca já foi vendido' : 'Já recebido'}"` : '' })}
+      ${field('Vencimento', 'vencimento', p.vencimento || f.querySelector('[name=data_venda]').value, { type: 'date', cls: 'c3', attrs: travado ? 'readonly' : '' })}
+      <div class="c2" style="margin-bottom:12px">${troca ? pill('Veículo na troca', 'info') : travado ? pill('Recebido', 'ok') : `<label class="check" style="margin:0"><input type="checkbox" name="pago" ${p.pago ? 'checked' : ''}> Recebido</label>`}</div>
+      <div class="c1" style="text-align:right">${travado || troca ? '' : '<button type="button" class="btn sm danger" aria-label="Remover forma de pagamento" data-rm>×</button>'}</div>
+      ${field('Descrição', 'descricao', p.descricao || '', { cls: 'c12', attrs: 'placeholder="Ex.: entrada, parcela 1/10, financiamento banco X"' })}`;
+    const rm = div.querySelector('[data-rm]'); if (rm) rm.onclick = () => { div.remove(); update(); };
+    div.querySelectorAll('input,select').forEach((e) => e.addEventListener('input', update));
+    pagsEl.append(div); update();
+  };
+  const pags = () => [...pagsEl.querySelectorAll('.pag')].map((d) => { const o = formData(d); return { id: d.dataset.id ? Number(d.dataset.id) : null, forma: o.forma, valor: o.valor || 0, vencimento: o.vencimento, pago: !!o.pago, descricao: o.descricao }; });
+  function update() {
+    const soma = pags().reduce((a, p) => a + (p.valor || 0), 0);
+    f.querySelector('#soma').textContent = brl(soma);
+    const dif = parseMoney(valorEl.value) - soma;
+    f.querySelector('#dif').innerHTML = Math.abs(dif) < 0.01 ? '<span class="pos">Pagamentos conferem com o valor da venda.</span>' : `<span class="neg">${dif > 0 ? 'Faltam' : 'Sobram'} ${brl(Math.abs(dif))} para fechar o valor da venda.</span>`;
+  }
+  s.pagamentos.forEach((p) => pagRow({ ...p, pago: !!p.pago }));
+  valorEl.addEventListener('input', update);
+  f.querySelector('#add-p').onclick = () => { const falta = parseMoney(valorEl.value) - pags().reduce((a, p) => a + (p.valor || 0), 0); pagRow({ valor: falta > 0 ? falta : '', pago: false }); };
+  f.onsubmit = async (e) => {
+    e.preventDefault();
+    const d = formData(f);
+    ['forma', 'valor', 'vencimento', 'pago', 'descricao'].forEach((k) => delete d[k]);
+    if (notaTrava) { d.cliente_id = s.cliente_id; d.valor_venda = s.valor_venda; }
+    const btn = f.querySelector('[type=submit]'); btn.disabled = true;
+    try {
+      const r = await api(`/vendas/${s.id}`, { method: 'PUT', body: { ...d, pagamentos: pags() } });
+      toast(r.alterou ? 'Venda corrigida.' : 'Nada foi alterado.');
+      location.hash = `#/venda/${s.id}${r.alterou ? '?editado=1' : ''}`;
+    } catch (err) { fail(err); btn.disabled = false; }
+  };
 }
