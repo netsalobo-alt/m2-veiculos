@@ -121,9 +121,7 @@ function wireForm(root, v = {}) {
     root.querySelectorAll('.only-bike').forEach((e) => (e.hidden = c !== 'bike'));
   };
   sel.onchange = apply; apply();
-  pessoaPicker(root.querySelector('[data-forn]'), { name: 'fornecedor_id', value: v.fornecedor_id, label: 'Comprado de (fornecedor)' }).then(() => {
-    const s = root.querySelector('[name=fornecedor_id]'); if (s) s.required = false;
-  });
+  pessoaPicker(root.querySelector('[data-forn]'), { name: 'fornecedor_id', value: v.fornecedor_id, label: 'Comprado de (fornecedor)', required: false });
   wirePlaca(root, !v.id, apply);
 }
 

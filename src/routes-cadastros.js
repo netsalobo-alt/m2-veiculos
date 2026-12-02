@@ -14,7 +14,7 @@ module.exports = function (api, can) {
     res.json(db.prepare(`SELECT p.*,
       (SELECT COUNT(*) FROM vendas v WHERE v.cliente_id=p.id AND v.status='concluida') compras,
       (SELECT COUNT(*) FROM veiculos x WHERE x.fornecedor_id=p.id) fornecimentos
-      FROM pessoas p WHERE p.nome LIKE ? OR IFNULL(p.cpf_cnpj,'') LIKE ? OR IFNULL(p.telefone,'') LIKE ? ORDER BY p.nome LIMIT 500`).all(q, q, q));
+      FROM pessoas p WHERE p.nome LIKE ? OR IFNULL(p.cpf_cnpj,'') LIKE ? OR IFNULL(p.telefone,'') LIKE ? OR CAST(p.id AS TEXT)=? ORDER BY p.nome LIMIT 5000`).all(q, q, q, String(req.query.q || '').trim().replace(/^#/, '')));
   });
   api.get('/pessoas/:id', can('pessoas'), (req, res) => {
     const p = db.prepare('SELECT * FROM pessoas WHERE id=?').get(req.params.id);

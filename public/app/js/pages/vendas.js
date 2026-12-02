@@ -2,18 +2,22 @@ import { api, get, post, esc, brl, num, pct, dt, dth, today, monthStart, can, st
 import { setCrumbs } from '../main.js';
 import { gerarDocumento } from './documentos.js';
 
-const per = { de: monthStart(), ate: today() };
+const per = { de: monthStart(), ate: today(), q: '' };
 
 export async function list(view) {
   setCrumbs('Vendas');
   view.innerHTML = `<div class="ph"><div><p class="eyebrow">COMERCIAL</p><h1>Vendas</h1><p>Vendas registradas, formas de pagamento e documentos.</p></div>
     <div class="acts"><a class="btn" href="#/vendas/nova">${icon('plus')}Nova venda</a></div></div>
-    <div class="filters"><label>De<input type="date" id="de" value="${per.de}"></label><label>Até<input type="date" id="ate" value="${per.ate}"></label>
+    <div class="filters"><label style="flex:1 1 280px">Buscar veículo<input type="search" id="q" value="${esc(per.q)}" placeholder="Placa, marca, modelo, chassi ou RENAVAM"></label><label>De<input type="date" id="de" value="${per.de}"></label><label>Até<input type="date" id="ate" value="${per.ate}"></label>
       <label>Situação<select id="st"><option value="concluida">Concluídas</option><option value="cancelada">Canceladas</option><option value="">Todas</option></select></label></div>
+    <p class="small muted" id="qinfo" hidden style="margin:-6px 0 12px">Buscando em todo o período (as datas são ignoradas enquanto houver texto na busca).</p>
     <div id="kpis" class="grid g4" style="margin-bottom:16px"></div><div id="lst"></div>`;
   const load = async () => {
-    per.de = view.querySelector('#de').value; per.ate = view.querySelector('#ate').value;
-    const rows = await get(`/vendas?de=${per.de}&ate=${per.ate}&status=${view.querySelector('#st').value}`);
+    per.de = view.querySelector('#de').value; per.ate = view.querySelector('#ate').value; per.q = view.querySelector('#q').value.trim();
+    view.querySelector('#qinfo').hidden = !per.q;
+    view.querySelectorAll('#de,#ate').forEach((e) => (e.disabled = !!per.q));
+    const qs = new URLSearchParams(per.q ? { q: per.q, status: view.querySelector('#st').value } : { de: per.de, ate: per.ate, status: view.querySelector('#st').value });
+    const rows = await get(`/vendas?${qs}`);
     const custo = can('custos');
     const ok = rows.filter((r) => r.status === 'concluida');
     const tot = ok.reduce((a, r) => ({ v: a.v + r.valor_venda, l: a.l + (r.lucro || 0) }), { v: 0, l: 0 });
@@ -29,10 +33,11 @@ export async function list(view) {
       { label: 'Situação', html: (r) => (r.status === 'concluida' ? pill('Concluída', 'ok') : pill('Cancelada', 'bad')) },
       { label: 'Valor', num: true, html: (r) => `<strong>${brl(r.valor_venda)}</strong>` },
       ...(custo ? [{ label: 'Lucro', num: true, html: (r) => `<span class="${r.lucro < 0 ? 'neg' : ''}">${brl(r.lucro)}</span>` }] : []),
-    ], rows, { onRow: true, empty: 'Nenhuma venda no período.' });
+    ], rows, { onRow: true, empty: per.q ? 'Nenhuma venda encontrada para este veículo.' : 'Nenhuma venda no período.' });
     bindRows(view.querySelector('#lst'), rows, (r) => (location.hash = `#/venda/${r.id}`));
   };
   view.querySelectorAll('#de,#ate,#st').forEach((e) => (e.onchange = () => load().catch(fail)));
+  let tq; view.querySelector('#q').oninput = () => { clearTimeout(tq); tq = setTimeout(() => load().catch(fail), 300); };
   await load();
 }
 
@@ -178,6 +183,7 @@ export async function nova(view, { params }) {
     const troca = {};
     Object.keys(d).filter((k) => k.startsWith('t_')).forEach((k) => { troca[k.slice(2)] = d[k]; delete d[k]; });
     ['forma', 'valor', 'vencimento', 'pago', 'descricao'].forEach((k) => delete d[k]);
+    if (!d.cliente_id) { fail(new Error('Escolha o cliente na lista (digite o nome e clique nele) ou cadastre com o +.')); f.querySelector('#cli [role=combobox]').focus(); return; }
     const body = { ...d, pagamentos: pags(), troca };
     const btn = f.querySelector('[type=submit]');
     btn.disabled = true;
@@ -285,8 +291,7 @@ export async function editar(view, { id }) {
     </aside>
   </div></form>`;
   const f = view.querySelector('#fe');
-  await pessoaPicker(f.querySelector('#cli'), { name: 'cliente_id', value: s.cliente_id, label: 'Cliente (comprador)' });
-  if (notaTrava) { const sel = f.querySelector('[name=cliente_id]'); sel.disabled = true; sel.title = 'Travado pela NF-e'; const nb = f.querySelector('#cli [data-new]'); if (nb) nb.hidden = true; }
+  await pessoaPicker(f.querySelector('#cli'), { name: 'cliente_id', value: s.cliente_id, label: 'Cliente (comprador)', disabled: notaTrava });
   const pagsEl = f.querySelector('#pags');
   const valorEl = f.querySelector('[name=valor_venda]');
   const pagRow = (p = {}) => {

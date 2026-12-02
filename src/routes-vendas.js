@@ -50,6 +50,16 @@ module.exports = function (api, can) {
     if (req.query.de) { where.push('s.data_venda>=?'); p.push(req.query.de); }
     if (req.query.ate) { where.push('s.data_venda<=?'); p.push(req.query.ate); }
     if (req.query.status) { where.push('s.status=?'); p.push(req.query.status); }
+    // busca por veículo: placa (com ou sem hífen), marca, modelo, versão, chassi ou RENAVAM
+    const q = String(req.query.q || '').trim();
+    if (q) {
+      const termos = q.split(/\s+/).slice(0, 6);
+      for (const t of termos) {
+        const like = `%${t}%`, so = t.replace(/[^0-9a-z]/gi, '');
+        where.push(`(v.marca LIKE ? OR v.modelo LIKE ? OR IFNULL(v.versao,'') LIKE ? OR IFNULL(v.chassi,'') LIKE ? OR IFNULL(v.renavam,'') LIKE ? OR CAST(IFNULL(v.ano_mod,'') AS TEXT)=? OR (?<>'' AND REPLACE(REPLACE(UPPER(IFNULL(v.placa,'')),'-',''),' ','') LIKE ?))`);
+        p.push(like, like, like, like, like, t, so, `%${so.toUpperCase()}%`);
+      }
+    }
     if (req.user.perfil === 'vendedor' && req.query.minhas) { where.push('s.vendedor_id=?'); p.push(req.user.id); }
     const rows = db.prepare(`SELECT s.*, c.nome cliente_nome, c.telefone cliente_telefone, u.nome vendedor_nome,
         v.marca, v.modelo, v.versao, v.placa, v.categoria, v.ano_mod
