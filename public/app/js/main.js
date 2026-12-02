@@ -37,6 +37,7 @@ const ROUTES = [
   [/^\/vendas$/, 'vendas', 'list'],
   [/^\/vendas\/nova$/, 'vendas', 'nova'],
   [/^\/venda\/(\d+)$/, 'vendas', 'detail'],
+  [/^\/venda\/(\d+)\/editar$/, 'vendas', 'editar'],
   [/^\/pessoas$/, 'pessoas', 'list'],
   [/^\/pessoa\/(\d+)$/, 'pessoas', 'detail'],
   [/^\/leads$/, 'leads', 'list'],

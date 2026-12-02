@@ -210,6 +210,32 @@ db.exec(`CREATE TABLE IF NOT EXISTS notas_fiscais (
 );
 CREATE INDEX IF NOT EXISTS ix_nf_venda ON notas_fiscais(venda_id);
 CREATE INDEX IF NOT EXISTS ix_nf_status ON notas_fiscais(status);`);
+{ // edição de venda: cada forma de pagamento ligada ao seu lançamento, e histórico das alterações
+  const cp = db.prepare('PRAGMA table_info(venda_pagamentos)').all().map((c) => c.name);
+  if (!cp.includes('lancamento_id')) {
+    db.exec('ALTER TABLE venda_pagamentos ADD COLUMN lancamento_id INTEGER REFERENCES lancamentos(id) ON DELETE SET NULL');
+    // vendas antigas: liga pela forma e valor (de preferência o mesmo vencimento), na ordem em que foram criados
+    db.transaction(() => {
+      const usados = new Set();
+      const pags = db.prepare("SELECT * FROM venda_pagamentos WHERE forma<>'troca' ORDER BY venda_id, id").all();
+      const cand = db.prepare("SELECT id, vencimento FROM lancamentos WHERE venda_id=? AND tipo='entrada' AND IFNULL(forma,'')=? AND ABS(valor-?)<0.01 ORDER BY id");
+      const upd = db.prepare('UPDATE venda_pagamentos SET lancamento_id=? WHERE id=?');
+      for (const pg of pags) {
+        const ls = cand.all(pg.venda_id, pg.forma, pg.valor).filter((l) => !usados.has(l.id));
+        const l = ls.find((x) => x.vencimento === pg.vencimento) || ls[0];
+        if (l) { usados.add(l.id); upd.run(l.id, pg.id); }
+      }
+    })();
+  }
+}
+db.exec(`CREATE TABLE IF NOT EXISTS venda_historico (
+  id INTEGER PRIMARY KEY,
+  venda_id INTEGER NOT NULL REFERENCES vendas(id) ON DELETE CASCADE,
+  user_id INTEGER REFERENCES users(id) ON DELETE SET NULL, user_nome TEXT,
+  alteracoes TEXT NOT NULL, motivo TEXT,
+  criado_em TEXT DEFAULT (datetime('now','localtime'))
+);
+CREATE INDEX IF NOT EXISTS ix_vh_venda ON venda_historico(venda_id);`);
 { // cancelamento da NF-e (evento na SEFAZ; a venda não muda)
   const cn = db.prepare('PRAGMA table_info(notas_fiscais)').all().map((c) => c.name);
   for (const [c, t] of [['cancel_status', 'TEXT'], ['cancel_job_id', 'TEXT'], ['cancel_referencia', 'TEXT'], ['cancel_justificativa', 'TEXT'], ['cancel_motivo', 'TEXT'], ['cancel_protocolo', 'TEXT'], ['cancel_resposta', 'TEXT'], ['cancel_por', 'INTEGER'], ['cancelada_em', 'TEXT']])
