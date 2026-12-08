@@ -2,6 +2,7 @@ import { checklist as prepChecklist } from './preparacao.js';
 import { get, post, put, del, api, esc, brl, num, pct, dt, dth, today, can, modal, confirmDlg, toast, fail, field, moneyField, selectField, areaField, table, bindRows, statusVeic, vdesc, CATEG, STATUS_V, FORMAS, fotoUrl, icon, pill, pessoaPicker, formData, parseMoney, moneyInput, erroAporte, state } from '../core.js';
 import { setCrumbs } from '../main.js';
 import { gerarDocumento } from './documentos.js';
+import { tabEntrada } from './entrada.js';
 
 const COMBUST = ['Flex', 'Gasolina', 'Etanol', 'Diesel', 'Híbrido', 'Elétrico', 'GNV'];
 const CAMBIO = ['Manual', 'Automático', 'CVT', 'Automatizado', 'Não se aplica'];
@@ -18,7 +19,7 @@ export async function list(view, { params = {} } = {}) {
     <div class="filters">
       <input type="search" id="f-q" placeholder="Buscar por marca, modelo, placa ou chassi" value="${esc(listState.q)}" aria-label="Buscar">
       <select id="f-cat" aria-label="Categoria"><option value="">Todas as categorias</option>${Object.entries(CATEG).map(([k, v]) => `<option value="${k}" ${listState.categoria === k ? 'selected' : ''}>${v}</option>`).join('')}</select>
-      <div class="seg" role="group" aria-label="Situação">${[['estoque', 'Em estoque'], ['disponivel', 'Disponíveis'], ['preparacao', 'Em preparação'], ['reservado', 'Reservados'], ['vendido', 'Vendidos'], ['', 'Todos']].map(([k, l]) => `<button type="button" data-st="${k}" aria-pressed="${listState.status === k}">${l}</button>`).join('')}</div>
+      <div class="seg" role="group" aria-label="Situação">${[['estoque', 'Em estoque'], ['disponivel', 'Disponíveis'], ['preparacao', 'Em preparação'], ['reservado', 'Reservados'], ['vendido', 'Vendidos'], ['devolvido', 'Devolvidos'], ['', 'Todos']].map(([k, l]) => `<button type="button" data-st="${k}" aria-pressed="${listState.status === k}">${l}</button>`).join('')}</div>
     </div>
     <div id="kpis" class="grid g4" style="margin-bottom:16px"></div>
     <div id="lst"></div>`;
@@ -155,7 +156,7 @@ function veiculoForm(v = {}) {
   ${sec('globe', 'Preço e site', `
     ${moneyField('Preço de venda anunciado', 'preco_venda', v.preco_venda, { cls: 'c3' })}
     ${custo ? moneyField('Preço mínimo (negociação)', 'preco_minimo', v.preco_minimo, { cls: 'c3' }) : ''}
-    ${v.status === 'vendido' ? '' : selectField('Situação', 'status', { preparacao: 'Em preparação', disponivel: 'Disponível', reservado: 'Reservado' }, v.status || 'preparacao', { cls: 'c3' })}
+    ${['vendido', 'devolvido'].includes(v.status) ? '' : selectField('Situação', 'status', { preparacao: 'Em preparação', disponivel: 'Disponível', reservado: 'Reservado' }, v.status || 'preparacao', { cls: 'c3' })}
     <div class="c3"></div>
     <label class="check c3"><input type="checkbox" name="publicado" ${v.publicado ? 'checked' : ''}> Publicar no site</label>
     <label class="check c3"><input type="checkbox" name="destaque" ${v.destaque ? 'checked' : ''}> Destaque no site</label>
@@ -389,7 +390,7 @@ export async function detail(view, { id, params }) {
   const custo = can('custos');
   const capa = v.fotos[0];
   const pr = v.preparacao || { total: 0 };
-  const tabs = [['resumo', 'Resumo'], ['preparacao', pr.total ? `Preparação (${pr.feitos}/${pr.total})` : 'Preparação'], ...(custo ? [['custos', `Custos (${v.custos.length})`], ['investimento', 'Investimento']] : []), ['fipe', 'FIPE'], ['fotos', `Fotos (${v.fotos.length})`], ['documentos', `Documentos (${v.documentos.length + (v.anexos || []).length})`], ...(v.categoria !== 'bike' ? [['olx', 'OLX']] : [])];
+  const tabs = [['resumo', 'Resumo'], ['entrada', 'Entrada'], ['preparacao', pr.total ? `Preparação (${pr.feitos}/${pr.total})` : 'Preparação'], ...(custo ? [['custos', `Custos (${v.custos.length})`], ['investimento', 'Investimento']] : []), ['fipe', 'FIPE'], ['fotos', `Fotos (${v.fotos.length})`], ['documentos', `Documentos (${v.documentos.length + (v.anexos || []).length})`], ...(v.categoria !== 'bike' ? [['olx', 'OLX']] : [])];
   if (!tabs.find((t) => t[0] === tabAtual)) tabAtual = 'resumo';
 
   view.innerHTML = `<div class="ph"><div class="vhead">
@@ -399,20 +400,21 @@ export async function detail(view, { id, params }) {
     <div class="acts">
       <button class="btn ghost" id="b-edit">Editar dados</button>
       <button class="btn ghost" id="b-dup" title="Criar outro anúncio igual, mudando só cor, chassi ou placa">Duplicar</button>
-      ${v.status !== 'vendido' && can('vendas') ? `<a class="btn" href="#/vendas/nova?veiculo=${v.id}">${icon('sale')}Vender</a>` : ''}
+      ${!['vendido', 'devolvido'].includes(v.status) && can('vendas') ? `<a class="btn" href="#/vendas/nova?veiculo=${v.id}">${icon('sale')}Vender</a>` : ''}
       ${v.venda ? `<a class="btn black" href="#/venda/${v.venda.id}">Ver venda</a>` : ''}
     </div></div>
     <div class="tabs" role="tablist">${tabs.map(([k, l]) => `<button role="tab" data-tab="${k}" aria-selected="${tabAtual === k}">${esc(l)}</button>`).join('')}</div>
     <div id="tab"></div>`;
   view.querySelectorAll('[data-tab]').forEach((b) => (b.onclick = () => { tabAtual = b.dataset.tab; detail(view, { id, params: {} }); }));
-  view.querySelector('#b-edit').onclick = () => modal({
+  const editar = () => modal({
     title: 'Editar veículo', size: 'xwide', body: veiculoForm(v), onOpen: (d) => wireForm(d, v),
     onSubmit: async (d) => { await put('/veiculos/' + v.id, clean(d)); await salvarFipePlaca(v.id, d); toast('Dados salvos.'); detail(view, { id, params: {} }); },
   });
+  view.querySelector('#b-edit').onclick = editar;
   view.querySelector('#b-dup').onclick = () => duplicar(v);
   const reload = () => detail(view, { id, params: {} });
   const tab = view.querySelector('#tab');
-  ({ resumo: tabResumo, custos: tabCustos, fipe: tabFipe, fotos: tabFotos, documentos: (t, x) => tabDocs(t, x, reload), olx: tabOlx, investimento: tabInvest, preparacao: (t, x) => prepChecklist(t, x, reload).catch(fail) })[tabAtual](tab, v, reload);
+  ({ resumo: tabResumo, entrada: (t, x) => tabEntrada(t, x, reload, editar).catch(fail), custos: tabCustos, fipe: tabFipe, fotos: tabFotos, documentos: (t, x) => tabDocs(t, x, reload), olx: tabOlx, investimento: tabInvest, preparacao: (t, x) => prepChecklist(t, x, reload).catch(fail) })[tabAtual](tab, v, reload);
 }
 
 // ------------------------------------------------------------------ duplicar anúncio (ex.: a mesma bike em várias cores)

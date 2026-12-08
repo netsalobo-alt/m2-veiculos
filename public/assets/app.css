@@ -360,3 +360,19 @@ dialog .vsec{padding:14px 16px 16px}
 .imp-avisos{margin:8px 0 0;padding-left:18px;color:var(--warn);font-size:13px}
 .info-alert{background:var(--info-soft);color:var(--info)}
 input.imp-mark,select.imp-mark{background:#f2fbf5;border-color:#7cc596}
+/* checklist de vistoria (aba Entrada) */
+.vist-g{margin:16px 0 4px;font-size:13px;letter-spacing:.04em;text-transform:uppercase;color:var(--muted)}
+.vist-row{display:grid;grid-template-columns:minmax(150px,1.2fr) auto minmax(140px,1fr);gap:10px;align-items:center;padding:6px 0;border-bottom:1px solid var(--line-header)}
+.vist-nome{font-size:14px;font-weight:550}
+.vist-opts{display:flex;gap:4px}
+.vist-opt{margin:0;cursor:pointer}
+.vist-opt input{position:absolute;opacity:0;width:1px;height:1px}
+.vist-opt span{display:inline-block;padding:6px 10px;border:1px solid var(--line);border-radius:999px;font-size:12px;font-weight:600;color:var(--muted);min-width:52px;text-align:center}
+.vist-opt input:focus-visible+span{outline:2px solid var(--ink);outline-offset:2px}
+.vist-opt.ok input:checked+span{background:var(--ok);border-color:var(--ok);color:#fff}
+.vist-opt.avaria input:checked+span{background:#d6a63d;border-color:#d6a63d;color:#111}
+.vist-opt.falta input:checked+span{background:var(--danger);border-color:var(--danger);color:#fff}
+.vist-opt.na input:checked+span{background:var(--ink);border-color:var(--ink);color:#fff}
+.vist-row .vist-obs{margin:0;min-height:36px;padding:6px 10px;font-size:13px}
+.menu-pop button svg{width:15px;height:15px;vertical-align:-2px}
+@media (max-width:760px){.vist-row{grid-template-columns:1fr}.vist-opts{flex-wrap:wrap}}

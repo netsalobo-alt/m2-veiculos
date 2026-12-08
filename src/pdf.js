@@ -88,7 +88,17 @@ function signatureBlock(doc, kind, d, ctx) {
   const emp = { nome: ctx.empresa.razao_social || ctx.empresa.nome, sub: `VENDEDORA${ctx.empresa.cnpj ? ' · CNPJ ' + ctx.empresa.cnpj : ''}` };
   const signedImg = d.assinatura_img || null;
   const cli = { nome: d.assinatura_nome || ctx.cliente.nome, sub: `COMPRADOR(A)${(d.assinatura_doc || ctx.cliente.cpf_cnpj) ? ' · CPF/CNPJ ' + (d.assinatura_doc || ctx.cliente.cpf_cnpj) : ''}` };
-  if (kind === 'assinaturas') {
+  if (kind === 'assinaturas_fornecedor' || kind === 'testemunhas') {
+    const w = (width - 40) / 2;
+    const f = ctx.fornecedor || {};
+    const consig = d.tipo === 'contrato_consignacao';
+    const a = kind === 'testemunhas' ? ['TESTEMUNHA 1', 'Nome / CPF'] : [emp.nome, `${consig ? 'CONSIGNATÁRIA' : d.tipo === 'distrato_entrada' ? 'LOJA' : 'COMPRADORA'}${ctx.empresa.cnpj ? ' · CNPJ ' + ctx.empresa.cnpj : ''}`];
+    const b = kind === 'testemunhas' ? ['TESTEMUNHA 2', 'Nome / CPF'] : [d.assinatura_nome || f.nome, `${consig ? 'CONSIGNANTE' : d.tipo === 'distrato_entrada' ? 'PROPRIETÁRIO(A) / FORNECEDOR(A)' : 'VENDEDOR(A)'}${(d.assinatura_doc || f.cpf_cnpj) ? ' · CPF/CNPJ ' + (d.assinatura_doc || f.cpf_cnpj) : ''}`];
+    signatureLine(doc, left, y, w, a[0], a[1]);
+    const yy = doc.y;
+    signatureLine(doc, left + w + 40, y, w, b[0], b[1], kind === 'testemunhas' ? null : signedImg);
+    doc.y = Math.max(yy, doc.y);
+  } else if (kind === 'assinaturas') {
     const w = (width - 40) / 2;
     signatureLine(doc, left, y, w, emp.nome, emp.sub);
     const yy = doc.y;
@@ -98,6 +108,7 @@ function signatureBlock(doc, kind, d, ctx) {
     const w = 260, x = left + (width - w) / 2;
     if (kind === 'assinatura_empresa') signatureLine(doc, x, y, w, emp.nome, emp.sub.replace('VENDEDORA', 'RECEBEDORA'));
     if (kind === 'assinatura_cliente') signatureLine(doc, x, y, w, cli.nome, cli.sub, signedImg);
+    if (kind === 'assinatura_outorgante') signatureLine(doc, x, y, w, cli.nome, `OUTORGANTE${(d.assinatura_doc || ctx.cliente.cpf_cnpj) ? ' · CPF/CNPJ ' + (d.assinatura_doc || ctx.cliente.cpf_cnpj) : ''}`, signedImg);
     if (kind === 'assinatura_fornecedor') {
       const f = ctx.fornecedor || {};
       signatureLine(doc, x, y, w, d.assinatura_nome || f.nome, `VENDEDOR(A) DO VEÍCULO${(d.assinatura_doc || f.cpf_cnpj) ? ' · CPF/CNPJ ' + (d.assinatura_doc || f.cpf_cnpj) : ''}`, signedImg);
@@ -118,7 +129,7 @@ async function documentoPDF(d, ctx) {
   for (const raw of blocks) {
     const b = raw.trim();
     if (!b) continue;
-    const sig = b.match(/^\{\{\s*(assinaturas|assinatura_empresa|assinatura_fornecedor|assinatura_cliente)\s*\}\}$/);
+    const sig = b.match(/^\{\{\s*(assinaturas|assinatura_empresa|assinatura_fornecedor|assinatura_cliente|assinaturas_fornecedor|assinatura_outorgante|testemunhas)\s*\}\}$/);
     if (sig) { signatureBlock(doc, sig[1], d, ctx); continue; }
     if (b.startsWith('# ')) {
       doc.font('Helvetica-Bold').fontSize(14).fillColor(INK).text(b.slice(2).trim(), { align: 'center', width });
@@ -215,4 +226,4 @@ async function relatorioPDF({ titulo, subtitulo, secoes }) {
   return toBuffer(doc);
 }
 
-module.exports = { documentoPDF, relatorioPDF };
+module.exports = { documentoPDF, relatorioPDF, header, footer, toBuffer, ensureSpace, INK, MUTED, GOLD, LINE };

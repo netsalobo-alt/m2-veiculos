@@ -74,7 +74,7 @@ function divisao(vid) {
 function resumo() {
   const socios = db.prepare('SELECT * FROM socios ORDER BY loja, ativo DESC, nome').all();
   const out = new Map(socios.map((s) => [s.id, { ...s, capital_estoque: 0, carros_estoque: 0, lucro_realizado: 0, lucro_previsto: 0, a_repassar: 0, carros_vendidos: 0, estoque: [], vendidos: [] }]));
-  const ids = db.prepare(`SELECT id FROM veiculos WHERE status!='vendido' OR id IN (SELECT veiculo_id FROM veiculo_aportes)
+  const ids = db.prepare(`SELECT id FROM veiculos WHERE status NOT IN ('vendido','devolvido') OR id IN (SELECT veiculo_id FROM veiculo_aportes)
     OR id IN (SELECT veiculo_id FROM vendas WHERE status='concluida') ORDER BY data_entrada DESC, id DESC`).all().map((r) => r.id);
   for (const id of ids) {
     const d = divisao(id);

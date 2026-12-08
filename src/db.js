@@ -329,6 +329,16 @@ if (!db.prepare('SELECT 1 FROM modelos LIMIT 1').get()) {
   const ins = db.prepare('INSERT INTO modelos(nome,tipo,conteudo) VALUES (?,?,?)');
   for (const t of DEFAULT_TEMPLATES) ins.run(t.nome, t.tipo, t.conteudo);
 }
+// modelos que surgiram depois (contrato de compra, consignação, distratos, procuração): entram uma única vez
+if (!db.prepare("SELECT 1 FROM settings WHERE key='modelos_entrada_v1'").get()) {
+  const tem = new Set(db.prepare('SELECT DISTINCT tipo FROM modelos').all().map((r) => r.tipo));
+  const ins = db.prepare('INSERT INTO modelos(nome,tipo,conteudo) VALUES (?,?,?)');
+  const novos = DEFAULT_TEMPLATES.filter((t) => !tem.has(t.tipo));
+  db.transaction(() => {
+    novos.forEach((t) => ins.run(t.nome, t.tipo, t.conteudo));
+    db.prepare("INSERT INTO settings(key,value) VALUES ('modelos_entrada_v1',?)").run(`${new Date().toISOString()} · ${novos.length} modelo(s)`);
+  })();
+}
 
 // conta padrão de todos os lançamentos automáticos e dos formulários: a primeira conta bancária ativa (ou a primeira ativa)
 function contaPadrao() {
@@ -376,6 +386,32 @@ if (!db.prepare("SELECT 1 FROM settings WHERE key='prep_checklist_v1'").get()) {
     db.prepare("INSERT INTO settings(key,value) VALUES ('prep_checklist_v1',?)").run(`${new Date().toISOString()} · ${veics.length} veículo(s)`);
   })();
 }
+
+// entrada do veículo: vistoria (checklist de entrada) e distratos (desfazer compra, consignação ou venda)
+db.exec(`
+CREATE TABLE IF NOT EXISTS veiculo_vistorias (
+  id INTEGER PRIMARY KEY,
+  veiculo_id INTEGER NOT NULL UNIQUE REFERENCES veiculos(id) ON DELETE CASCADE,
+  data TEXT, km INTEGER, combustivel TEXT,
+  itens TEXT,            -- JSON {item: {s: ok|avaria|falta|na, obs}}
+  avarias TEXT, observacoes TEXT, responsavel TEXT,
+  atualizado_por INTEGER REFERENCES users(id) ON DELETE SET NULL,
+  atualizado_em TEXT DEFAULT (datetime('now','localtime'))
+);
+CREATE TABLE IF NOT EXISTS distratos (
+  id INTEGER PRIMARY KEY,
+  tipo TEXT NOT NULL,    -- venda | compra | consignacao | intermediacao
+  veiculo_id INTEGER REFERENCES veiculos(id) ON DELETE SET NULL,
+  venda_id INTEGER REFERENCES vendas(id) ON DELETE SET NULL,
+  pessoa_id INTEGER REFERENCES pessoas(id) ON DELETE SET NULL,
+  data TEXT NOT NULL, hora TEXT, km INTEGER,
+  motivo TEXT, valor_devolver REAL DEFAULT 0, multa REAL DEFAULT 0, observacoes TEXT,
+  efetivado INTEGER DEFAULT 0,   -- 1 = a operação foi desfeita no sistema (venda cancelada / veículo devolvido)
+  documento_id INTEGER REFERENCES documentos(id) ON DELETE SET NULL,
+  criado_por INTEGER REFERENCES users(id) ON DELETE SET NULL,
+  criado_em TEXT DEFAULT (datetime('now','localtime'))
+);
+CREATE INDEX IF NOT EXISTS ix_distrato_veic ON distratos(veiculo_id);`);
 
 function getSettings() {
   const o = {};
