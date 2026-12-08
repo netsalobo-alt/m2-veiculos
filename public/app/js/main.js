@@ -5,6 +5,7 @@ const NAV = [
   { href: '#/', label: 'Painel', icon: 'dash', page: 'dashboard' },
   { grp: 'Comercial' },
   { href: '#/estoque', label: 'Estoque', icon: 'car', perm: 'estoque', page: 'estoque' },
+  { href: '#/preparacao', label: 'Preparação', icon: 'list', perm: 'estoque', page: 'preparacao' },
   { href: '#/vendas', label: 'Vendas', icon: 'sale', perm: 'vendas', page: 'vendas' },
   { href: '#/pessoas', label: 'Clientes e fornecedores', icon: 'users', perm: 'pessoas', page: 'pessoas' },
   { href: '#/leads', label: 'Leads do site', icon: 'lead', perm: 'leads', page: 'leads', count: 'leads' },
@@ -33,6 +34,7 @@ const ROUTES = [
   [/^\/?$/, 'dashboard', 'render'],
   [/^\/estoque$/, 'estoque', 'list'],
   [/^\/estoque\/novo$/, 'estoque', 'novo'],
+  [/^\/preparacao$/, 'preparacao', 'render'],
   [/^\/veiculo\/(\d+)$/, 'estoque', 'detail'],
   [/^\/vendas$/, 'vendas', 'list'],
   [/^\/vendas\/nova$/, 'vendas', 'nova'],
@@ -104,7 +106,7 @@ async function route() {
     const m = path.match(re);
     if (!m) continue;
     document.querySelectorAll('.side a[data-page]').forEach((a) => a.toggleAttribute('aria-current', false));
-    const navPage = { estoque: 'estoque', vendas: 'vendas', pessoas: 'pessoas', documentos: 'documentos', modelos: 'modelos', leads: 'leads', usuarios: 'usuarios', config: 'config', site: 'site', socios: 'socios', relatorios: 'relatorios', dashboard: 'dashboard', contasfixas: 'contasfixas', funcionarios: 'funcionarios', dre: 'dre', fiscal: fn === 'operacoes' ? 'fiscalops' : 'fiscal' }[mod] || (fn === 'fluxo' ? 'financeiro' : 'lancamentos');
+    const navPage = { estoque: 'estoque', vendas: 'vendas', pessoas: 'pessoas', documentos: 'documentos', modelos: 'modelos', leads: 'leads', usuarios: 'usuarios', config: 'config', site: 'site', socios: 'socios', relatorios: 'relatorios', dashboard: 'dashboard', contasfixas: 'contasfixas', funcionarios: 'funcionarios', dre: 'dre', preparacao: 'preparacao', fiscal: fn === 'operacoes' ? 'fiscalops' : 'fiscal' }[mod] || (fn === 'fluxo' ? 'financeiro' : 'lancamentos');
     const a = document.querySelector(`.side a[data-page="${navPage}"]`);
     if (a) a.setAttribute('aria-current', 'page');
     view.innerHTML = '<div class="empty">Carregando…</div>';
