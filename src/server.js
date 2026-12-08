@@ -66,7 +66,9 @@ app.post('/api/logout', (req, res) => {
 });
 
 // ---------------- API pública (site e assinatura) ----------------
-const PUBLIC_FIELDS = 'v.id,v.categoria,v.marca,v.modelo,v.versao,v.ano_fab,v.ano_mod,v.cor,v.km,v.combustivel,v.cambio,v.portas,v.motor,v.autonomia,v.bateria,v.opcionais,v.descricao,v.preco_venda,v.status,v.destaque,v.data_entrada';
+const PUBLIC_FIELDS = 'v.id,v.categoria,v.marca,v.modelo,v.versao,v.ano_fab,v.ano_mod,v.cor,v.km,v.combustivel,v.cambio,v.portas,v.motor,v.autonomia,v.bateria,v.opcionais,v.descricao,v.preco_venda,v.esconde_preco,v.carroceria,v.caracteristicas,v.video_url,v.status,v.destaque,v.data_entrada';
+// preço escondido no site: o anúncio mostra "Consulte condições"
+function publico(v) { if (v.esconde_preco) v.preco_venda = 0; delete v.esconde_preco; return v; }
 function fotosDe(id) { return db.prepare('SELECT arquivo FROM veiculo_fotos WHERE veiculo_id=? ORDER BY ordem,id').all(id).map((f) => '/uploads/' + f.arquivo); }
 
 app.get('/api/public/empresa', (req, res) => {
@@ -76,12 +78,12 @@ app.get('/api/public/empresa', (req, res) => {
 require('./routes-site').publico(app);
 app.get('/api/public/veiculos', (req, res) => {
   const rows = db.prepare(`SELECT ${PUBLIC_FIELDS} FROM veiculos v WHERE v.publicado=1 AND v.status IN ('disponivel','reservado') ORDER BY v.destaque DESC, v.data_entrada DESC, v.id DESC`).all();
-  res.json(rows.map((r) => ({ ...r, fotos: fotosDe(r.id) })));
+  res.json(rows.map((r) => publico({ ...r, fotos: fotosDe(r.id) })));
 });
 app.get('/api/public/veiculos/:id', (req, res) => {
   const r = db.prepare(`SELECT ${PUBLIC_FIELDS} FROM veiculos v WHERE v.id=? AND v.publicado=1 AND v.status IN ('disponivel','reservado')`).get(req.params.id);
   if (!r) return res.status(404).json({ error: 'Veículo não encontrado ou já vendido.' });
-  res.json({ ...r, fotos: fotosDe(r.id) });
+  res.json(publico({ ...r, fotos: fotosDe(r.id) }));
 });
 app.post('/api/public/leads', (req, res) => {
   const { nome, telefone, email, mensagem, veiculo_id, tipo } = req.body || {};
@@ -133,6 +135,7 @@ api.put('/me/senha', (req, res) => {
 });
 
 require('./routes-cadastros')(api, can);
+require('./importar-veiculo').rotas(api, can);
 require('./routes-estoque')(api, can);
 require('./routes-vendas')(api, can);
 require('./routes-financeiro')(api, can);

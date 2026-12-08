@@ -1,5 +1,5 @@
 import { checklist as prepChecklist } from './preparacao.js';
-import { get, post, put, del, api, esc, brl, num, pct, dt, dth, today, can, modal, confirmDlg, toast, fail, field, moneyField, selectField, areaField, table, bindRows, statusVeic, vdesc, CATEG, STATUS_V, FORMAS, fotoUrl, icon, pill, pessoaPicker, formData, parseMoney, moneyInput, erroAporte } from '../core.js';
+import { get, post, put, del, api, esc, brl, num, pct, dt, dth, today, can, modal, confirmDlg, toast, fail, field, moneyField, selectField, areaField, table, bindRows, statusVeic, vdesc, CATEG, STATUS_V, FORMAS, fotoUrl, icon, pill, pessoaPicker, formData, parseMoney, moneyInput, erroAporte, state } from '../core.js';
 import { setCrumbs } from '../main.js';
 import { gerarDocumento } from './documentos.js';
 
@@ -67,11 +67,37 @@ export async function list(view, { params = {} } = {}) {
 }
 
 // ------------------------------------------------------------------ formulário
+const ORIGENS = { compra: 'Compra pela loja', consignado: 'Consignação (veículo de terceiro)', intermediacao: 'Intermediação (fica com o dono)', troca: 'Recebido na troca' };
+const ORIGEM_INFO = {
+  compra: ['Comprado de', 'Valor de compra', 'A loja compra o veículo: entra no capital próprio e lança a saída no caixa.'],
+  consignado: ['Consignante (dono do veículo)', 'Valor a repassar ao dono', 'O veículo fica na loja, mas continua sendo do dono. Na venda, a loja repassa o valor combinado e fica com a diferença.'],
+  intermediacao: ['Proprietário (cliente)', 'Valor pedido pelo dono', 'O veículo fica com o dono e a loja só anuncia e intermedia a venda.'],
+  troca: ['Recebido de', 'Valor de avaliação na troca', 'Veículo recebido como parte de pagamento numa venda.'],
+};
+const CARACTERISTICAS = ['IPVA pago', 'Licenciado', 'Único dono', 'Garantia de fábrica', 'Revisões em concessionária', 'Manual e chave reserva', 'Laudo cautelar aprovado', 'Aceita troca'];
+const OPC_CARRO = ['Ar-condicionado', 'Direção hidráulica', 'Direção elétrica', 'Vidros elétricos', 'Travas elétricas', 'Retrovisores elétricos', 'Alarme', 'Airbag', 'Freios ABS', 'Rodas de liga leve',
+  'Central multimídia', 'Bluetooth', 'Câmera de ré', 'Sensor de estacionamento', 'Computador de bordo', 'Piloto automático', 'Controle de tração', 'Controle de estabilidade', 'Bancos de couro',
+  'Faróis de neblina', 'Faróis de LED', 'Partida sem chave', 'Teto solar', 'Volante multifuncional', 'Carregador por indução', 'Engate', 'Insulfilm', 'Tração 4x4', '7 lugares'];
+const OPC_MOTO = ['Freio a disco', 'Freios ABS', 'Partida elétrica', 'Injeção eletrônica', 'Painel digital', 'Farol de LED', 'Baú', 'Protetor de motor', 'Bagageiro', 'Tomada USB'];
+const CARROCERIA = { carro: ['Hatch', 'Sedã', 'SUV', 'Picape', 'Perua / SW', 'Minivan', 'Cupê', 'Conversível', 'Utilitário', 'Van'], moto: ['Street', 'Trail', 'Big trail', 'Scooter', 'Esportiva', 'Naked', 'Custom', 'Touring', 'Cub / Motoneta'] };
+const CORES = ['Branco', 'Preto', 'Prata', 'Cinza', 'Vermelho', 'Azul', 'Verde', 'Amarelo', 'Laranja', 'Marrom', 'Bege', 'Dourado', 'Vinho', 'Grafite'];
+const lista = (txt) => String(txt || '').split(/\s*[,;\n]\s*/).map((x) => x.trim()).filter(Boolean);
+// separa o texto salvo entre itens conhecidos (marcados) e o resto (campo livre)
+function separar(txt, conhecidos) {
+  const marc = new Set(), resto = [];
+  for (const it of lista(txt)) { const k = conhecidos.find((c) => c.toLowerCase() === it.toLowerCase()); if (k) marc.add(k); else resto.push(it); }
+  return { marc, resto: resto.join(', ') };
+}
+const chips = (grupo, itens, marc, extra = '') => `<div class="chips" data-chips="${grupo}">${itens.map((o) => `<label class="chip ${extra}"><input type="checkbox" data-chip value="${esc(o)}" ${marc.has(o) ? 'checked' : ''}><span>${esc(o)}</span></label>`).join('')}</div>`;
+const sec = (ic, titulo, corpo, extra = '') => `<section class="vsec" ${extra}><h3>${icon(ic)}${esc(titulo)}</h3><div class="form-grid">${corpo}</div></section>`;
+
 function veiculoForm(v = {}) {
   const custo = can('custos');
   const isNew = !v.id;
-  return `<div class="form-grid">
-    <p class="form-sec">Identificação</p>
+  const car = separar(v.caracteristicas, CARACTERISTICAS);
+  const opc = separar(v.opcionais, [...OPC_CARRO, ...OPC_MOTO]);
+  return `<div class="vform">
+  ${sec('car', 'Identificação', `
     ${field('Placa', 'placa', v.placa, { cls: 'c3', attrs: 'style="text-transform:uppercase" maxlength="8" placeholder="ABC1D23" autocomplete="off"' })}
     <div class="c3" style="display:flex;align-items:end"><button type="button" class="btn ghost full" data-placa-busca>${icon('refresh')}Buscar placa (FIPE)</button></div>
     <p class="hint c6" data-placa-info style="align-self:end;margin-bottom:12px">Digite a placa e clique em <strong>Buscar placa</strong> para preencher marca, modelo, ano, cor e combustível.</p>
@@ -81,37 +107,66 @@ function veiculoForm(v = {}) {
     ${field('Marca', 'marca', v.marca, { cls: 'c3', attrs: 'required' })}
     ${field('Modelo', 'modelo', v.modelo, { cls: 'c3', attrs: 'required' })}
     ${field('Versão', 'versao', v.versao, { cls: 'c3' })}
-    ${field('Ano fabricação', 'ano_fab', v.ano_fab, { type: 'number', cls: 'c2', attrs: 'min="1950" max="2100"' })}
-    ${field('Ano modelo', 'ano_mod', v.ano_mod, { type: 'number', cls: 'c2', attrs: 'min="1950" max="2100"' })}
-    ${field('Cor', 'cor', v.cor, { cls: 'c2' })}
-    ${field('Quilometragem', 'km', v.km, { type: 'number', cls: 'c2', attrs: 'min="0"' })}
-    ${field('RENAVAM', 'renavam', v.renavam, { cls: 'c3' })}
-    ${field('Chassi', 'chassi', v.chassi, { cls: 'c3', attrs: 'style="text-transform:uppercase" maxlength="17"' })}
+    ${field('Ano fabricação', 'ano_fab', v.ano_fab, { type: 'number', cls: 'c3', attrs: 'min="1950" max="2100"' })}
+    ${field('Ano modelo', 'ano_mod', v.ano_mod, { type: 'number', cls: 'c3', attrs: 'min="1950" max="2100"' })}
+    ${field('Cor', 'cor', v.cor, { cls: 'c3', attrs: 'list="cores-veic" autocomplete="off"' })}<datalist id="cores-veic">${CORES.map((c) => `<option value="${c}">`).join('')}</datalist>
+    ${field('Quilometragem', 'km', v.km, { type: 'number', cls: 'c3', attrs: 'min="0"' })}`)}
+
+  ${sec('cog', 'Características', `
     <span class="c3 only-car-moto">${selectField('Combustível', 'combustivel', ['', ...COMBUST], v.combustivel)}</span>
     <span class="c3 only-car">${selectField('Câmbio', 'cambio', ['', ...CAMBIO], v.cambio)}</span>
-    <span class="c3 only-car">${field('Portas', 'portas', v.portas, { type: 'number', attrs: 'min="0" max="6"' })}</span>
-    <span class="c3 only-car-moto">${field('Motor / cilindrada', 'motor', v.motor, { hint: 'Ex.: 1.0 turbo, 160 cc' })}</span>
+    <span class="c2 only-car">${selectField('Portas', 'portas', [['', '–'], ['2', '2'], ['3', '3'], ['4', '4'], ['5', '5']], v.portas)}</span>
+    <span class="c2 only-car-moto">${field('Motor / cilindrada', 'motor', v.motor, { attrs: 'placeholder="1.0 turbo, 160 cc"' })}</span>
+    <span class="c2 only-car-moto"><label>Carroceria<select name="carroceria" data-carroc><option value="">–</option>${[...CARROCERIA.carro, ...CARROCERIA.moto].map((c) => `<option ${c === v.carroceria ? 'selected' : ''} data-tipo="${CARROCERIA.carro.includes(c) ? 'carro' : 'moto'}">${c}</option>`).join('')}</select></label></span>
     <span class="c3 only-bike">${field('Autonomia', 'autonomia', v.autonomia, { hint: 'Ex.: 60 km' })}</span>
     <span class="c3 only-bike">${field('Bateria / motor', 'bateria', v.bateria, { hint: 'Ex.: 48V 15Ah · 350W' })}</span>
-    ${areaField('Opcionais', 'opcionais', v.opcionais, { rows: 2 })}
-    ${areaField('Descrição para o site', 'descricao', v.descricao, { rows: 3 })}
+    <div class="c12"><p class="lbl">Destaques do anúncio</p>${chips('caracteristicas', CARACTERISTICAS, car.marc, 'hl')}<input type="hidden" name="caracteristicas" value="${esc(v.caracteristicas || '')}" data-outros="${esc(car.resto)}"></div>
+    <div class="c12 only-car-moto"><p class="lbl">Opcionais</p>
+      <div class="only-car">${chips('opcionais', OPC_CARRO, opc.marc)}</div><div class="only-moto">${chips('opcionais', OPC_MOTO, opc.marc)}</div></div>
+    ${field('Outros opcionais', '_opc_outros', opc.resto, { cls: 'c12', attrs: 'placeholder="Separe por vírgula. Ex.: kit gás, som premium"' })}
+    <input type="hidden" name="opcionais" value="${esc(v.opcionais || '')}">`)}
 
-    <p class="form-sec">Entrada e compra</p>
+  ${sec('doc', 'Documentação', `
+    ${field('RENAVAM', 'renavam', v.renavam, { cls: 'c3', attrs: 'inputmode="numeric" maxlength="11"' })}
+    ${field('Chassi', 'chassi', v.chassi, { cls: 'c3', attrs: 'style="text-transform:uppercase" maxlength="17"' })}
+    ${field('Nº do motor', 'numero_motor', v.numero_motor, { cls: 'c3', attrs: 'style="text-transform:uppercase"' })}
+    ${field('Nº do envelope / pasta', 'envelope', v.envelope, { cls: 'c3', attrs: 'placeholder="Onde o documento está guardado"' })}
+    ${field('Chave da NF-e de entrada', 'nfe_chave', v.nfe_chave, { cls: 'c6', attrs: 'inputmode="numeric" maxlength="44" placeholder="44 números (preenchida ao importar o XML)"' })}
+    ${selectField('Documento de transferência (CRV)', 'crv_tipo', [['', '—'], ['verde', 'CRV verde (papel)'], ['branco', 'CRV branco (papel)'], ['atpv', 'ATPV-e (digital)']], v.crv_tipo || '', { cls: 'c3' })}
+    ${field('Número do CRV / ATPV-e', 'crv_numero', v.crv_numero, { cls: 'c3', attrs: 'inputmode="numeric"' })}
+    ${custo ? field('Código de segurança do CRV', 'crv_codigo', v.crv_codigo, { cls: 'c3', attrs: 'autocomplete="off"' }) : ''}`)}
+
+  ${sec('cash', 'Entrada do veículo', `
+    ${selectField('Tipo de operação', 'origem', ORIGENS, v.origem || 'compra', { cls: 'c3', attrs: 'data-origem' })}
     ${field('Data de entrada no pátio', 'data_entrada', v.data_entrada || today(), { type: 'date', cls: 'c3' })}
-    ${selectField('Origem', 'origem', { compra: 'Compra', troca: 'Recebido na troca', consignado: 'Consignado' }, v.origem || 'compra', { cls: 'c3' })}
-    ${selectField('Condição (NF-e)', 'condicao', [['', 'Padrão do tipo (bike: nova; carro/moto: usado)'], ['usado', 'Usado'], ['novo', 'Novo (0 km)']], v.condicao || '', { cls: 'c3' })}
+    <label class="c3">Consultor responsável<select name="consultor_id" data-consultor data-val="${esc(v.consultor_id || '')}"><option value="">—</option></select></label>
+    ${selectField('Tipo', 'condicao', [['', 'Padrão (bike: novo; carro/moto: usado)'], ['usado', 'Seminovo (usado)'], ['novo', 'Novo (0 km)']], v.condicao || '', { cls: 'c3' })}
+    <p class="hint c12 op-hint" data-op-hint></p>
     <div class="c6" data-forn></div>
-    ${custo ? `${moneyField('Valor de compra', 'valor_compra', v.valor_compra, { cls: 'c3' })}
-    ${selectField('Forma de pagamento da compra', 'forma_pagamento_compra', { '': '—', ...FORMAS }, v.forma_pagamento_compra, { cls: 'c3' })}
-    <label class="check c6" style="margin-top:42px"><input type="checkbox" name="compra_pago" ${v.compra_pago === 0 ? '' : 'checked'}> Compra já paga (lança saída no caixa)</label>` : ''}
+    <div class="c6" data-forn-novo></div>
+    <label class="check c12" style="margin-top:6px"><input type="checkbox" data-outro-prop ${v.proprietario_id ? 'checked' : ''}> <span style="font-weight:500">O proprietário no documento é outra pessoa (ex.: veículo trazido por parente, procurador ou loja)</span></label>
+    <div class="c6" data-prop ${v.proprietario_id ? '' : 'hidden'}></div>
+    ${field('Condutor ao trazer o veículo', 'condutor_entrada', v.condutor_entrada, { cls: 'c6', attrs: 'placeholder="Quem dirigiu o veículo até a loja (se for outra pessoa)"' })}
+    <span class="c3 op-consig">${field('Consignado até', 'consignado_ate', v.consignado_ate, { type: 'date', hint: 'Prazo combinado com o dono' })}</span>
+    ${custo ? `<span class="c3">${moneyField('Valor de compra', 'valor_compra', v.valor_compra, { attrs: 'data-valor-lbl' })}</span>
+    <span class="c3 op-compra">${selectField('Forma de pagamento da compra', 'forma_pagamento_compra', { '': '—', ...FORMAS }, v.forma_pagamento_compra)}</span>
+    <label class="check c3 op-compra" style="margin-top:42px"><input type="checkbox" name="compra_pago" ${v.compra_pago === 0 ? '' : 'checked'}> Compra já paga (lança saída no caixa)</label>` : ''}`)}
 
-    <p class="form-sec">Venda e anúncio</p>
+  ${sec('globe', 'Preço e site', `
     ${moneyField('Preço de venda anunciado', 'preco_venda', v.preco_venda, { cls: 'c3' })}
     ${custo ? moneyField('Preço mínimo (negociação)', 'preco_minimo', v.preco_minimo, { cls: 'c3' }) : ''}
     ${v.status === 'vendido' ? '' : selectField('Situação', 'status', { preparacao: 'Em preparação', disponivel: 'Disponível', reservado: 'Reservado' }, v.status || 'preparacao', { cls: 'c3' })}
-    <label class="check c3" style="margin-top:42px"><input type="checkbox" name="publicado" ${v.publicado ? 'checked' : ''}> Publicar no site</label>
+    <div class="c3"></div>
+    <label class="check c3"><input type="checkbox" name="publicado" ${v.publicado ? 'checked' : ''}> Publicar no site</label>
     <label class="check c3"><input type="checkbox" name="destaque" ${v.destaque ? 'checked' : ''}> Destaque no site</label>
-    ${isNew ? '<p class="hint c12">Depois de salvar você poderá adicionar fotos, custos e consultar a FIPE.</p>' : ''}
+    <label class="check c6"><input type="checkbox" name="esconde_preco" ${v.esconde_preco ? 'checked' : ''}> Não mostrar o preço no site ("Consulte condições")</label>`)}
+
+  ${sec('tpl', 'Anúncio e observações', `
+    ${areaField('Descrição para o site', 'descricao', v.descricao, { rows: 3 })}
+    ${field('Vídeo no YouTube', 'video_url', v.video_url, { cls: 'c6', attrs: 'type="url" placeholder="https://youtube.com/watch?v=…"' })}
+    <div class="c6"></div>
+    ${areaField('Observações internas (não aparecem no site)', 'obs_internas', v.obs_internas, { rows: 2 })}
+    ${isNew ? '<p class="hint c12">Depois de salvar você poderá adicionar fotos, custos, preparação e consultar a FIPE.</p>' : ''}`)}
   </div>`;
 }
 function wireForm(root, v = {}) {
@@ -121,9 +176,55 @@ function wireForm(root, v = {}) {
     root.querySelectorAll('.only-car').forEach((e) => (e.hidden = c !== 'carro'));
     root.querySelectorAll('.only-car-moto').forEach((e) => (e.hidden = c === 'bike'));
     root.querySelectorAll('.only-bike').forEach((e) => (e.hidden = c !== 'bike'));
+    root.querySelectorAll('.only-moto').forEach((e) => (e.hidden = c !== 'moto'));
+    root.querySelectorAll('[data-carroc] option[data-tipo]').forEach((o) => (o.hidden = o.dataset.tipo !== c));
+    syncChips();
   };
+  // as marcações viram texto nos campos salvos (opcionais / caracteristicas)
+  const syncChips = () => {
+    const c = sel.value;
+    const marc = (g) => [...new Set([...root.querySelectorAll(`[data-chips="${g}"]`)].filter((b) => !b.closest('[hidden]')).flatMap((b) => [...b.querySelectorAll('[data-chip]:checked')].map((x) => x.value)))];
+    const hc = root.querySelector('[name=caracteristicas]');
+    if (hc) hc.value = [...marc('caracteristicas'), ...lista(hc.dataset.outros)].join(', ');
+    const ho = root.querySelector('[name=opcionais]');
+    const outros = root.querySelector('[name=_opc_outros]');
+    if (ho) ho.value = [...(c === 'bike' ? [] : marc('opcionais')), ...lista(outros && outros.value)].join(', ');
+  };
+  root.querySelectorAll('[data-chip]').forEach((x) => (x.onchange = () => {
+    // o mesmo opcional aparece na lista de carro e de moto: marca os dois juntos
+    root.querySelectorAll(`[data-chip][value="${CSS.escape(x.value)}"]`).forEach((y) => (y.checked = x.checked));
+    syncChips();
+  }));
+  const oo = root.querySelector('[name=_opc_outros]'); if (oo) oo.oninput = syncChips;
   sel.onchange = apply; apply();
-  pessoaPicker(root.querySelector('[data-forn]'), { name: 'fornecedor_id', value: v.fornecedor_id, label: 'Comprado de (fornecedor)', required: false });
+  // tipo de operação muda rótulos e campos da entrada
+  const og = root.querySelector('[data-origem]');
+  const forn = (val) => pessoaPicker(root.querySelector('[data-forn]'), { name: 'fornecedor_id', value: val, label: ORIGEM_INFO[og.value]?.[0] || 'Comprado de', required: false });
+  const aplicaOrigem = () => {
+    const o = og.value, info = ORIGEM_INFO[o] || ORIGEM_INFO.compra;
+    root.querySelector('[data-op-hint]').textContent = info[2];
+    const lb = root.querySelector('[data-forn] label'); if (lb) lb.textContent = info[0];
+    const vl = root.querySelector('[data-valor-lbl]'); if (vl) vl.closest('label').firstChild.textContent = info[1];
+    root.querySelectorAll('.op-compra').forEach((e) => (e.hidden = o !== 'compra'));
+    root.querySelectorAll('.op-consig').forEach((e) => (e.hidden = !['consignado', 'intermediacao'].includes(o)));
+  };
+  og.onchange = aplicaOrigem;
+  forn(v.fornecedor_id).then(aplicaOrigem);
+  aplicaOrigem();
+  root._setFornecedor = (id) => forn(id).then(aplicaOrigem);
+  // proprietário no documento, quando não é quem trouxe
+  const cbProp = root.querySelector('[data-outro-prop]'), boxProp = root.querySelector('[data-prop]');
+  let propOk = false;
+  const abreProp = (val) => { propOk = true; return pessoaPicker(boxProp, { name: 'proprietario_id', value: val, label: 'Proprietário no documento', required: false }); };
+  if (v.proprietario_id) abreProp(v.proprietario_id);
+  cbProp.onchange = () => { boxProp.hidden = !cbProp.checked; if (cbProp.checked && !propOk) abreProp(null); if (!cbProp.checked) { const h = boxProp.querySelector('[name=proprietario_id]'); if (h) h.value = ''; } };
+  root._setProprietario = (id) => { cbProp.checked = true; boxProp.hidden = false; return abreProp(id); };
+  // consultores = usuários ativos
+  const sc = root.querySelector('[data-consultor]');
+  get('/preparacao/responsaveis').then((us) => {
+    sc.insertAdjacentHTML('beforeend', us.map((u) => `<option value="${u.id}">${esc(u.nome)}</option>`).join(''));
+    sc.value = sc.dataset.val || (v.id ? '' : String(state.user.id));
+  }).catch(() => {});
   wirePlaca(root, !v.id, apply);
 }
 
@@ -181,24 +282,102 @@ async function salvarFipePlaca(id, d) {
   const referencia = new Date().toLocaleDateString('pt-BR', { month: 'long', year: 'numeric' });
   try { await post(`/veiculos/${id}/fipe`, { valor, codigo: d._fipe_codigo || null, referencia, origem: 'placa' }); } catch (e) { fail(e); }
 }
-const clean = (d) => { if (d.placa) d.placa = d.placa.toUpperCase(); if (d.chassi) d.chassi = d.chassi.toUpperCase(); if (d.fornecedor_id === '') d.fornecedor_id = null; return d; };
+const clean = (d) => { delete d._opc_outros; if (d.numero_motor) d.numero_motor = d.numero_motor.toUpperCase(); if (d.placa) d.placa = d.placa.toUpperCase(); if (d.chassi) d.chassi = d.chassi.toUpperCase(); if (d.fornecedor_id === '') d.fornecedor_id = null; return d; };
 
 export async function novo(view) {
   setCrumbs('Estoque', 'Cadastrar veículo');
-  view.innerHTML = `<div class="ph"><div><p class="eyebrow">ESTOQUE</p><h1>Cadastrar veículo</h1><p>Carro, moto ou bike elétrica.</p></div></div>
-    <form class="card" id="fv" novalidate>${veiculoForm()}<div class="form-actions"><a class="btn ghost" href="#/estoque">Cancelar</a><button class="btn" type="submit">Salvar veículo</button></div></form>`;
+  view.innerHTML = `<div class="ph"><div><p class="eyebrow">ESTOQUE</p><h1>Cadastrar veículo</h1><p>Preencha à mão ou importe os dados de um documento.</p></div>
+    <div class="acts"><div class="menu-wrap"><button type="button" class="btn ghost" id="imp-btn" aria-haspopup="true" aria-expanded="false">${icon('doc')}Importar ▾</button>
+      <div class="menu-pop" id="imp-menu" hidden role="menu">
+        <button type="button" role="menuitem" data-imp="documento"><strong>CRLV-e ou ATPV-e</strong><span>PDF ou foto do documento · leitura por IA</span></button>
+        <button type="button" role="menuitem" data-imp="xml"><strong>XML da NF-e</strong><span>Arquivo .xml da nota de compra</span></button>
+      </div></div></div></div>
+    <div id="imp-res"></div>
+    <form id="fv" novalidate>${veiculoForm()}<div class="savebar"><a class="btn ghost" href="#/estoque">Cancelar</a><button class="btn" type="submit">${icon('plus')}Salvar veículo</button></div></form>
+    <input type="file" id="imp-file" hidden>`;
   const f = view.querySelector('#fv');
   wireForm(f);
+  let pessoaNova = null; // fornecedor vindo do documento que ainda não está cadastrado
+  const menu = view.querySelector('#imp-menu'), mb = view.querySelector('#imp-btn'), arq = view.querySelector('#imp-file');
+  const fecha = () => { menu.hidden = true; mb.setAttribute('aria-expanded', 'false'); };
+  mb.onclick = (e) => { e.stopPropagation(); menu.hidden = !menu.hidden; mb.setAttribute('aria-expanded', String(!menu.hidden)); };
+  document.addEventListener('click', (e) => { if (!e.target.closest('.menu-wrap')) fecha(); });
+  let modo = 'documento';
+  menu.querySelectorAll('[data-imp]').forEach((b) => (b.onclick = () => {
+    modo = b.dataset.imp; fecha();
+    arq.accept = modo === 'xml' ? '.xml,text/xml,application/xml' : 'application/pdf,image/jpeg,image/png,image/webp';
+    arq.value = ''; arq.click();
+  }));
+  arq.onchange = async () => {
+    const file = arq.files[0]; if (!file) return;
+    const out = view.querySelector('#imp-res');
+    out.innerHTML = `<div class="alert info-alert">${modo === 'xml' ? 'Lendo o XML da nota…' : 'Lendo o documento com IA… isso leva alguns segundos.'}</div>`;
+    const fd = new FormData(); fd.append('arquivo', file);
+    try {
+      const r = await api(`/veiculos/importar/${modo}`, { method: 'POST', body: fd });
+      pessoaNova = await aplicarImportacao(f, r, out);
+    } catch (e) { out.innerHTML = ''; fail(e); }
+  };
   f.onsubmit = async (e) => {
     e.preventDefault();
     try {
       const d = clean(formData(f));
+      if (!d.marca || !d.modelo) { toast('Informe marca e modelo.', true); return; }
+      if (pessoaNova && !d.fornecedor_id && f.querySelector('[name=_cad_forn]')?.checked) {
+        const { papel, existente, ...p } = pessoaNova;
+        d.fornecedor_id = (await post('/pessoas', p)).id;
+      }
+      delete d._cad_forn;
       const r = await post('/veiculos', d);
       await salvarFipePlaca(r.id, d);
       toast('Veículo cadastrado.');
       location.hash = `#/veiculo/${r.id}`;
     } catch (err) { fail(err); }
   };
+}
+
+// coloca no formulário o que foi lido do documento e mostra o resumo do que conferir
+async function aplicarImportacao(f, r, out) {
+  const set = (name, val) => {
+    const el = f.querySelector(`[name=${name}]`);
+    if (!el || val == null || val === '') return false;
+    if (el.tagName === 'SELECT' && ![...el.options].some((o) => o.value === String(val))) return false;
+    el.value = el.classList.contains('money') ? moneyInput(val) : val;
+    return true;
+  };
+  const c = r.campos;
+  const cat = f.querySelector('[data-cat]');
+  if (c.categoria && cat.value !== c.categoria) { cat.value = c.categoria; cat.onchange(); }
+  const preenchidos = ['placa', 'marca', 'modelo', 'versao', 'ano_fab', 'ano_mod', 'cor', 'combustivel', 'motor', 'portas', 'renavam', 'chassi', 'numero_motor', 'nfe_chave', 'condicao'].filter((k) => set(k, c[k]));
+  if (r.valor_compra && set('valor_compra', r.valor_compra)) preenchidos.push('valor de compra');
+  if (r.data_entrada) set('data_entrada', r.data_entrada);
+  if (r.origem === 'xml' || r.origem === 'atpv') set('origem', 'compra');
+  // fornecedor: usa o cadastro existente ou oferece cadastrar ao salvar
+  let pessoaNova = null;
+  const box = f.querySelector('[data-forn-novo]');
+  box.innerHTML = '';
+  if (r.pessoa) {
+    if (r.pessoa.existente) {
+      await f._setFornecedor(r.pessoa.existente.id);
+    } else {
+      pessoaNova = r.pessoa;
+      box.innerHTML = `<label class="check" style="margin-top:30px"><input type="checkbox" name="_cad_forn" checked> <span style="font-weight:500">Cadastrar <strong>${esc(r.pessoa.nome)}</strong>${r.pessoa.cpf_cnpj ? ` (${esc(r.pessoa.cpf_cnpj)})` : ''} como fornecedor ao salvar</span></label>`;
+    }
+  }
+  const nomeDoc = { crlv: 'CRLV-e', atpv: 'ATPV-e', xml: 'XML da NF-e' }[r.origem];
+  out.innerHTML = `<div class="imp-card">
+    <div><strong>${icon('doc')} Dados importados do ${nomeDoc}</strong> · ${preenchidos.length} campo(s) preenchido(s). Confira e clique em <b>Salvar veículo</b>.</div>
+    ${r.duplicado ? `<div class="alert" style="margin:10px 0 0;background:var(--danger-soft);color:var(--danger)">Já existe um veículo com essa placa/chassi: <a class="linkbtn" href="#/veiculo/${r.duplicado.id}">${esc(r.duplicado.descricao)}${r.duplicado.placa ? ' · ' + esc(r.duplicado.placa) : ''}</a> (${esc(STATUS_V[r.duplicado.status]?.[0] || r.duplicado.status)}). Confira antes de salvar para não duplicar.</div>` : ''}
+    ${r.nfe ? `<p class="t2" style="margin:8px 0 0">NF-e nº ${esc(r.nfe.numero || '–')} de ${dt(r.nfe.emissao)} · ${esc(r.nfe.natureza || '')} · ${brl(r.nfe.valor)}<br>Produto: ${esc(r.nfe.descricao)}</p>` : ''}
+    ${r.pessoa ? `<p class="t2" style="margin:6px 0 0">${esc(r.pessoa.papel)}: <strong>${esc(r.pessoa.nome)}</strong>${r.pessoa.cpf_cnpj ? ' · ' + esc(r.pessoa.cpf_cnpj) : ''}${r.pessoa.existente ? ' · já cadastrado, selecionado como fornecedor' : ''}</p>` : ''}
+    ${r.avisos.length ? `<ul class="imp-avisos">${r.avisos.map((a) => `<li>${esc(a)}</li>`).join('')}</ul>` : ''}
+    ${c.placa ? '<p class="t2" style="margin:6px 0 0">Dica: clique em <b>Buscar placa (FIPE)</b> para trazer o valor FIPE.</p>' : ''}
+  </div>`;
+  f.querySelectorAll('.imp-mark').forEach((x) => x.classList.remove('imp-mark'));
+  ['placa', 'marca', 'modelo', 'versao', 'ano_fab', 'ano_mod', 'cor', 'combustivel', 'motor', 'renavam', 'chassi', 'numero_motor', 'nfe_chave', 'valor_compra', 'data_entrada']
+    .forEach((k) => { const el = f.querySelector(`[name=${k}]`); if (el && el.value) el.classList.add('imp-mark'); });
+  out.scrollIntoView({ behavior: 'smooth', block: 'start' });
+  return pessoaNova;
 }
 
 // ------------------------------------------------------------------ detalhe
@@ -216,7 +395,7 @@ export async function detail(view, { id, params }) {
   view.innerHTML = `<div class="ph"><div class="vhead">
       <div class="ph-img ${capa ? '' : 'noimg'}" style="${capa ? `background-image:url('${fotoUrl(capa.arquivo)}')` : ''}"></div>
       <div><p class="eyebrow">${esc(CATEG[v.categoria].toUpperCase())} · ${v.ano_fab || '–'}/${v.ano_mod || '–'}</p><h1>${esc(vdesc(v))}</h1>
-      <p>${statusVeic(v.status)} ${v.publicado ? pill('No site', 'info') : ''}${v.cor ? ' · ' + esc(v.cor) : ''} · ${esc(v.placa || 'sem placa')} · ${v.dias_patio} dias no pátio${v.status === 'vendido' ? ' (até a venda)' : ''}</p></div></div>
+      <p>${statusVeic(v.status)} ${v.publicado ? pill('No site', 'info') : ''} ${v.origem === 'consignado' ? pill('Consignado', 'warn') : v.origem === 'intermediacao' ? pill('Intermediação', 'warn') : ''}${v.cor ? ' · ' + esc(v.cor) : ''} · ${esc(v.placa || 'sem placa')} · ${v.dias_patio} dias no pátio${v.status === 'vendido' ? ' (até a venda)' : ''}</p></div></div>
     <div class="acts">
       <button class="btn ghost" id="b-edit">Editar dados</button>
       <button class="btn ghost" id="b-dup" title="Criar outro anúncio igual, mudando só cor, chassi ou placa">Duplicar</button>
@@ -466,14 +645,23 @@ function tabResumo(el, v, reload) {
   el.innerHTML = `<div class="grid g-main">
     <section class="card"><h2>Dados do veículo</h2><dl class="dl">
       ${[['Categoria', CATEG[v.categoria]], ['Marca', v.marca], ['Modelo', v.modelo], ['Versão', v.versao], ['Ano', `${v.ano_fab || '–'}/${v.ano_mod || '–'}`], ['Cor', v.cor], ['Quilometragem', v.km != null ? num(v.km) + ' km' : null], ['Placa', v.placa], ['RENAVAM', v.renavam], ['Chassi', v.chassi],
-        ...(v.categoria === 'bike' ? [['Autonomia', v.autonomia], ['Bateria / motor', v.bateria]] : [['Combustível', v.combustivel], ['Motor', v.motor]]), ...(v.categoria === 'carro' ? [['Câmbio', v.cambio], ['Portas', v.portas]] : []),
-        ['Entrada no pátio', dt(v.data_entrada)], ['Origem', { compra: 'Compra', troca: 'Troca', consignado: 'Consignado' }[v.origem] || v.origem], ...(custo ? [['Fornecedor', v.fornecedor_nome]] : [])]
+        ...(v.categoria === 'bike' ? [['Autonomia', v.autonomia], ['Bateria / motor', v.bateria]] : [['Combustível', v.combustivel], ['Motor', v.motor]]), ...(v.categoria === 'carro' ? [['Câmbio', v.cambio], ['Portas', v.portas]] : []), ...(v.carroceria ? [['Carroceria', v.carroceria]] : []),
+        ...(v.numero_motor ? [['Nº do motor', v.numero_motor]] : []), ...(v.envelope ? [['Envelope / pasta', v.envelope]] : []), ...(v.condicao ? [['Tipo', v.condicao === 'novo' ? 'Novo (0 km)' : 'Seminovo']] : []),
+        ['Entrada no pátio', dt(v.data_entrada)], ['Tipo de operação', ORIGENS[v.origem] || v.origem], ...(custo ? [[(ORIGEM_INFO[v.origem] || ORIGEM_INFO.compra)[0], v.fornecedor_nome ? `${v.fornecedor_nome}${v.fornecedor_doc ? ' · ' + v.fornecedor_doc : ''}` : null]] : []),
+        ...(v.proprietario_nome ? [['Proprietário no documento', `${v.proprietario_nome}${v.proprietario_doc ? ' · ' + v.proprietario_doc : ''}`]] : []), ...(v.consultor_nome ? [['Consultor', v.consultor_nome]] : []),
+        ...(v.condutor_entrada ? [['Condutor na entrada', v.condutor_entrada]] : []), ...(v.consignado_ate ? [['Consignado até', dt(v.consignado_ate)]] : []),
+        ...(v.crv_tipo || v.crv_numero ? [['CRV', [{ verde: 'Verde', branco: 'Branco', atpv: 'ATPV-e' }[v.crv_tipo], v.crv_numero].filter(Boolean).join(' · ')]] : [])]
         .map(([k, x]) => `<div><dt>${esc(k)}</dt><dd>${esc(x ?? '–') || '–'}</dd></div>`).join('')}
-    </dl>${v.opcionais ? `<p style="margin:16px 0 0"><strong>Opcionais:</strong> <span class="muted">${esc(v.opcionais)}</span></p>` : ''}
-    ${v.descricao ? `<p style="margin:10px 0 0" class="muted">${esc(v.descricao)}</p>` : ''}</section>
+    </dl>${v.caracteristicas ? `<div class="chips ro" style="margin-top:16px">${lista(v.caracteristicas).map((x) => `<span class="chip hl on">${esc(x)}</span>`).join('')}</div>` : ''}
+    ${v.opcionais ? `<p style="margin:16px 0 0"><strong>Opcionais:</strong> <span class="muted">${esc(v.opcionais)}</span></p>` : ''}
+    ${v.descricao ? `<p style="margin:10px 0 0" class="muted">${esc(v.descricao)}</p>` : ''}
+    ${v.video_url ? `<p style="margin:10px 0 0"><a class="linkbtn" href="${esc(v.video_url)}" target="_blank" rel="noopener">Ver vídeo do anúncio ↗</a></p>` : ''}
+    ${v.esconde_preco ? '<p class="t2" style="margin:10px 0 0">Preço escondido no site ("Consulte condições").</p>' : ''}
+    ${v.nfe_chave ? `<p class="t2" style="margin:10px 0 0">NF-e de entrada: ${esc(v.nfe_chave)}</p>` : ''}
+    ${v.obs_internas ? `<div class="alert" style="margin:14px 0 0"><strong>Observações internas:</strong> ${esc(v.obs_internas)}</div>` : ''}</section>
     <section class="stack">
       <div class="card"><h2>Valores</h2>
-        ${custo ? `<div class="kv"><span>Valor de compra</span><strong>${brl(v.valor_compra)}</strong></div>
+        ${custo ? `<div class="kv"><span>${esc((ORIGEM_INFO[v.origem] || ORIGEM_INFO.compra)[1])}</span><strong>${brl(v.valor_compra)}</strong></div>
         <div class="kv"><span>Custos de preparação</span><strong>${brl(v.custos_total)}</strong></div>
         <div class="kv total"><span>Custo total</span><strong>${brl(v.custo_total)}</strong></div>` : ''}
         <div class="kv"><span>Preço anunciado</span><strong class="gold">${brl(v.preco_venda)}</strong></div>

@@ -137,4 +137,4 @@ function rotas(api, can) {
   api.get('/recibo/status', can('custos'), (req, res) => res.json({ configurado: !!(getSettings().openai_api_key || process.env.OPENAI_API_KEY) }));
 }
 
-module.exports = { rotas, lerRecibo, CATEGORIAS, CATS_DESPESA, mesmaPlaca };
+module.exports = { rotas, lerRecibo, CATEGORIAS, CATS_DESPESA, mesmaPlaca, cliente, TIPOS, LIMITE };

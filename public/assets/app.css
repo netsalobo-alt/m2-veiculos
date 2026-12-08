@@ -320,7 +320,7 @@ table.tbl.dre tr.dre-sub > th:first-child{padding-left:44px;font-weight:400;colo
 .att-link{text-decoration:none;color:inherit;display:block;margin:0!important}.att-link:hover{border-color:var(--ink)}
 @media(max-width:1100px){.att-grid{grid-template-columns:repeat(2,minmax(0,1fr))}}
 @media(max-width:520px){.att-grid{grid-template-columns:minmax(0,1fr)}}
-.stack{display:flex;height:16px;border-radius:8px;overflow:hidden;background:var(--chip)}.stack i{display:block;height:100%}
+.agebar{display:flex;height:16px;border-radius:8px;overflow:hidden;background:var(--chip)}.agebar i{display:block;height:100%}
 .f0{background:#3f8f5e}.f1{background:#c9a227}.f2{background:#d9782b}.f3{background:#b42318}
 .dot{display:inline-block;width:10px;height:10px;border-radius:50%;margin-right:8px;vertical-align:middle}
 .tbl.faixas td,.tbl.faixas th{padding-top:7px;padding-bottom:7px}
@@ -335,3 +335,28 @@ table.tbl.dre tr.dre-sub > th:first-child{padding-left:44px;font-weight:400;colo
 .prep-veic{background:#fafafb}.prep-veic td{font-weight:700}
 .sit-pendente{color:var(--muted)}.sit-andamento{color:var(--info)}.sit-feito{color:var(--ok)}.sit-na{color:var(--muted)}
 .savebar{position:sticky;bottom:0;display:flex;gap:12px;align-items:center;justify-content:flex-end;padding:12px 0;background:linear-gradient(transparent,var(--bg,#f6f6f7) 30%)}
+/* cadastro de veículo em seções */
+.vform{display:flex;flex-direction:column;gap:16px}
+.vsec{background:var(--surface);border:1px solid var(--line-card);border-radius:var(--radius-16);padding:18px 22px 20px}
+dialog .vsec{padding:14px 16px 16px}
+.vsec>h3{display:flex;align-items:center;gap:10px;font-size:16px;margin:0 0 6px;letter-spacing:-.01em}
+.vsec>h3 svg{width:20px;height:20px;color:var(--gold-text)}
+.lbl{font-size:13px;font-weight:600;margin:16px 0 8px}
+.chips{display:flex;flex-wrap:wrap;gap:8px}
+.chip{display:inline-flex;align-items:center;gap:0;border:1px solid var(--line-card);border-radius:20px;padding:6px 12px;font-size:13px;cursor:pointer;background:var(--surface);user-select:none;font-weight:500;margin:0}
+.chip input{position:absolute;opacity:0;pointer-events:none;width:1px;height:1px}
+.chip:has(input:checked),.chip.on{background:var(--ink);border-color:var(--ink);color:#fff}
+.chip.hl:has(input:checked),.chip.hl.on{background:var(--gold);border-color:var(--gold);color:var(--ink)}
+.chip:has(input:focus-visible){outline:3px solid var(--gold);outline-offset:2px}
+.chips.ro .chip{cursor:default}
+.savebar{z-index:5;margin-top:4px}
+.menu-wrap{position:relative}
+.menu-pop{position:absolute;right:0;top:calc(100% + 6px);background:var(--surface);border:1px solid var(--line-card);border-radius:var(--radius-10);box-shadow:0 12px 32px #0000001f;padding:6px;min-width:300px;z-index:20}
+.menu-pop button{display:flex;flex-direction:column;align-items:flex-start;gap:2px;width:100%;border:0;background:none;text-align:left;padding:10px 12px;border-radius:8px;cursor:pointer;font-size:14px}
+.menu-pop button span{font-size:12px;color:var(--muted)}
+.menu-pop button:hover,.menu-pop button:focus-visible{background:var(--chip)}
+.imp-card{background:var(--ok-soft);border:1px solid #bfe3cb;border-radius:var(--radius-10);padding:14px 16px;margin-bottom:16px;font-size:14px}
+.imp-card svg{width:16px;height:16px;vertical-align:-3px}
+.imp-avisos{margin:8px 0 0;padding-left:18px;color:var(--warn);font-size:13px}
+.info-alert{background:var(--info-soft);color:var(--info)}
+input.imp-mark,select.imp-mark{background:#f2fbf5;border-color:#7cc596}
