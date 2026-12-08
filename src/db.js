@@ -249,6 +249,9 @@ CREATE INDEX IF NOT EXISTS ix_vh_venda ON venda_historico(venda_id);`);
   if (!cv.includes('ncm')) db.exec('ALTER TABLE veiculos ADD COLUMN ncm TEXT');
   // condição para a NF-e: 'novo' ou 'usado'; vazio = padrão do tipo (bike elétrica: novo; carro e moto: usado)
   if (!cv.includes('condicao')) db.exec('ALTER TABLE veiculos ADD COLUMN condicao TEXT');
+  // cadastro completo (seções Preço e site, Características, Documentação e Anúncio)
+  [['esconde_preco', 'INTEGER DEFAULT 0'], ['carroceria', 'TEXT'], ['caracteristicas', 'TEXT'], ['numero_motor', 'TEXT'], ['envelope', 'TEXT'],
+    ['video_url', 'TEXT'], ['obs_internas', 'TEXT'], ['nfe_chave', 'TEXT']].forEach(([c, t]) => { if (!cv.includes(c)) db.exec(`ALTER TABLE veiculos ADD COLUMN ${c} ${t}`); });
 }
 // funcionários da loja (salários são lançados no financeiro ligados a eles)
 db.exec(`CREATE TABLE IF NOT EXISTS funcionarios (

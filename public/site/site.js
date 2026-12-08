@@ -40,6 +40,8 @@ function secVideos() {
     <div class="videos">${it.map((v) => `<figure class="video"><div class="video-frame"><iframe src="${esc(v.embed)}" title="${esc(v.titulo || 'Vídeo')}" loading="lazy" allow="accelerometer; encrypted-media; gyroscope; picture-in-picture; fullscreen" allowfullscreen referrerpolicy="strict-origin-when-cross-origin"></iframe></div>${v.titulo ? `<figcaption>${esc(v.titulo)}</figcaption>` : ''}</figure>`).join('')}</div></section>`;
 }
 
+// id do vídeo do YouTube (watch?v=, youtu.be/, shorts/); só letras, números, - e _
+const ytId = (u) => { const m = String(u || '').match(/(?:v=|youtu\.be\/|shorts\/|embed\/)([\w-]{11})/); return m ? m[1] : null; };
 const preco = (v) => (v.preco_venda > 0 ? brl(v.preco_venda) : 'Consulte condições');
 const titulo = (v) => [v.marca, v.modelo, v.versao].filter(Boolean).join(' ');
 const ano = (v) => (v.ano_fab || v.ano_mod ? `${v.ano_fab || '–'}/${v.ano_mod || '–'}` : 'A confirmar');
@@ -127,7 +129,9 @@ async function detalhe(id) {
         <button class="btn outline full" type="button" data-open="vender">Tenho um veículo para a troca</button></div>
       <p class="small">Disponibilidade e condições sob consulta.</p></aside></div>
     <section class="info"><h2>Informações do veículo</h2><dl class="specs">${specs.map(([k, x]) => `<div><dt>${esc(k)}</dt><dd>${esc(x || 'A confirmar')}</dd></div>`).join('')}</dl></section>
-    ${v.opcionais ? `<section class="story"><h2>Opcionais</h2><p>${esc(v.opcionais)}</p></section>` : ''}
+    ${v.caracteristicas ? `<section class="story"><h2>Destaques</h2><p>${esc(String(v.caracteristicas).split(/\s*[,;\n]\s*/).filter(Boolean).join(' · '))}</p></section>` : ''}
+    ${v.opcionais ? `<section class="story"><h2>Opcionais</h2><p>${esc(String(v.opcionais).split(/\s*[;\n]\s*/).filter(Boolean).join(', '))}</p></section>` : ''}
+    ${ytId(v.video_url) ? `<section class="story"><h2>Vídeo</h2><div style="position:relative;padding-top:56.25%;border-radius:14px;overflow:hidden"><iframe src="https://www.youtube-nocookie.com/embed/${ytId(v.video_url)}" title="Vídeo do veículo" allowfullscreen loading="lazy" style="position:absolute;inset:0;width:100%;height:100%;border:0"></iframe></div></section>` : ''}
     </div>`;
   const mp = document.getElementById('mp');
   const show = (i) => {
