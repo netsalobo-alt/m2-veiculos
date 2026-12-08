@@ -123,7 +123,8 @@ function buildContext({ venda_id, veiculo_id, pessoa_id } = {}) {
       km: veiculo.km != null ? Number(veiculo.km).toLocaleString('pt-BR') : '',
       preco_venda: brl(veiculo.preco_venda), fipe_valor: veiculo.fipe_valor ? brl(veiculo.fipe_valor) : '',
     };
-    ctx.compra = { valor: brl(veiculo.valor_compra), valor_extenso: valorExtenso(veiculo.valor_compra), data: dataBR(veiculo.data_entrada) };
+    ctx.compra = { valor: brl(veiculo.valor_compra), valor_extenso: valorExtenso(veiculo.valor_compra), data: dataBR(veiculo.data_entrada), forma: [FORMAS[veiculo.forma_pagamento_compra] || veiculo.forma_pagamento_compra, veiculo.compra_pago ? 'quitado' : ''].filter(Boolean).join(', ') || null };
+    ctx.veiculo.consignado_ate = veiculo.consignado_ate ? dataBR(veiculo.consignado_ate) : '';
   } else ctx.veiculo = {};
   if (venda) {
     const linhas = pagamentos.map((p, i) => `${String.fromCharCode(97 + i)}) ${FORMAS[p.forma] || p.forma}${p.descricao ? ' – ' + p.descricao : ''}: ${brl(p.valor)} (${valorExtenso(p.valor)})${p.vencimento ? `, vencimento em ${dataBR(p.vencimento)}` : ''}${p.pago ? ' – quitado' : ''};`);
@@ -135,9 +136,10 @@ function buildContext({ venda_id, veiculo_id, pessoa_id } = {}) {
   return ctx;
 }
 
+const SIG_KEYS = ['assinaturas', 'assinatura_empresa', 'assinatura_fornecedor', 'assinatura_cliente', 'assinaturas_fornecedor', 'assinatura_outorgante', 'testemunhas'];
 function renderTemplate(tpl, ctx) {
   return String(tpl).replace(/\{\{\s*([\w.]+)\s*\}\}/g, (m, key) => {
-    if (['assinaturas', 'assinatura_empresa', 'assinatura_fornecedor', 'assinatura_cliente'].includes(key)) return m; // tratado no PDF
+    if (SIG_KEYS.includes(key)) return m; // tratado no PDF
     const val = key.split('.').reduce((o, k) => (o == null ? undefined : o[k]), ctx);
     return val == null || val === '' ? '________________' : String(val);
   });
@@ -152,11 +154,13 @@ const VARIAVEIS = [
   ['veiculo.descricao', 'Marca, modelo e versão'], ['veiculo.categoria', 'Categoria'], ['veiculo.ano_fab', 'Ano fabricação'], ['veiculo.ano_mod', 'Ano modelo'],
   ['veiculo.placa', 'Placa'], ['veiculo.renavam', 'RENAVAM'], ['veiculo.chassi', 'Chassi'], ['veiculo.cor', 'Cor'], ['veiculo.km', 'Quilometragem'],
   ['veiculo.combustivel', 'Combustível'], ['veiculo.preco_venda', 'Preço anunciado'], ['veiculo.fipe_valor', 'Valor FIPE'],
-  ['compra.valor', 'Valor de compra'], ['compra.valor_extenso', 'Valor de compra por extenso'], ['compra.data', 'Data de entrada'],
+  ['compra.valor', 'Valor de compra'], ['compra.valor_extenso', 'Valor de compra por extenso'], ['compra.data', 'Data de entrada'], ['compra.forma', 'Forma de pagamento da compra'], ['veiculo.consignado_ate', 'Consignado até'], ['veiculo.numero_motor', 'Nº do motor'],
+  ['distrato.data', 'Distrato: data'], ['distrato.hora', 'Distrato: hora'], ['distrato.km', 'Distrato: km na devolução'], ['distrato.motivo', 'Distrato: motivo'], ['distrato.valor_devolver', 'Distrato: valor a restituir'], ['distrato.valor_devolver_extenso', 'Distrato: valor por extenso'], ['distrato.multa', 'Distrato: multa'], ['distrato.observacoes', 'Distrato: observações'], ['distrato.operacao', 'Distrato: operação (COMPRA/CONSIGNAÇÃO)'],
+  ['procuracao.procuradores', 'Procuração: lista de procuradores'], ['procuracao.modo', 'Procuração: em conjunto ou separadamente'],
   ['venda.valor', 'Valor da venda'], ['venda.valor_extenso', 'Valor por extenso'], ['venda.data', 'Data da venda'], ['venda.pagamentos', 'Formas de pagamento (lista)'],
   ['venda.garantia_dias', 'Dias de garantia'], ['venda.vendedor', 'Vendedor responsável'],
   ['data_hoje', 'Data de hoje'], ['data_extenso', 'Data por extenso'],
-  ['assinaturas', 'Bloco de assinaturas (loja + cliente)'], ['assinatura_empresa', 'Assinatura só da loja'], ['assinatura_fornecedor', 'Assinatura do fornecedor'], ['assinatura_cliente', 'Assinatura só do cliente'],
+  ['assinaturas', 'Bloco de assinaturas (loja + cliente)'], ['assinatura_empresa', 'Assinatura só da loja'], ['assinatura_fornecedor', 'Assinatura do fornecedor'], ['assinatura_cliente', 'Assinatura só do cliente'], ['assinaturas_fornecedor', 'Assinaturas loja + fornecedor (compra/consignação)'], ['assinatura_outorgante', 'Assinatura do outorgante (procuração)'], ['testemunhas', 'Duas testemunhas'],
 ];
 
 module.exports = { brl, today, dataBR, dataExtenso, diasEntre, valorExtenso, CATEGORIAS, FORMAS, buildContext, renderTemplate, VARIAVEIS, descVeiculo, enderecoCompleto };

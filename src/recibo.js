@@ -56,7 +56,7 @@ const mesmaPlaca = (a, b) => { a = normPlaca(a); b = normPlaca(b); return !!a &&
 function veiculosCandidatos() {
   const { db } = require('./db');
   return db.prepare(`SELECT id, marca, modelo, versao, placa, cor, ano_mod, status FROM veiculos
-    WHERE status!='vendido' OR data_venda >= date('now','localtime','-90 days') ORDER BY status='vendido', id DESC LIMIT 200`).all();
+    WHERE status NOT IN ('vendido','devolvido') OR data_venda >= date('now','localtime','-90 days') ORDER BY status='vendido', id DESC LIMIT 200`).all();
 }
 const descV = (v) => [v.marca, v.modelo, v.versao].filter(Boolean).join(' ');
 

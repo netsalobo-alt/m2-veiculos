@@ -8,8 +8,13 @@ const { sendMail } = require('./mail');
 
 const TIPOS_DOC = {
   contrato_venda: 'Contrato de compra e venda', recibo_pagamento: 'Recibo de pagamento', recibo_compra: 'Recibo de compra',
-  termo_garantia: 'Termo de garantia', termo_entrega: 'Termo de entrega', procuracao: 'Procuração', outro: 'Outro',
+  termo_garantia: 'Termo de garantia', termo_entrega: 'Termo de entrega', procuracao: 'Procuração',
+  contrato_compra: 'Contrato de compra (entrada)', contrato_consignacao: 'Contrato de consignação', distrato_venda: 'Distrato de venda', distrato_entrada: 'Distrato de entrada', outro: 'Outro',
 };
+
+// documentos assinados pelo fornecedor do veículo (o "cliente" do contexto fica vazio)
+const DOC_FORNECEDOR = ['recibo_compra', 'contrato_compra', 'contrato_consignacao', 'distrato_entrada'];
+const ctxDoc = (d) => buildContext(DOC_FORNECEDOR.includes(d.tipo) ? { veiculo_id: d.veiculo_id } : d);
 
 function baseUrl(req) {
   const s = getSettings();
@@ -141,13 +146,7 @@ module.exports = function (api, can) {
 
   api.post('/vendas/:id/cancelar', can('vendas'), (req, res) => {
     if (!['admin', 'gerente'].includes(req.user.perfil)) throw bad('Apenas administradores ou gerentes podem cancelar vendas.', 403);
-    const s = db.prepare('SELECT * FROM vendas WHERE id=?').get(req.params.id);
-    if (!s || s.status === 'cancelada') throw bad('Venda não encontrada ou já cancelada.');
-    db.transaction(() => {
-      db.prepare("UPDATE vendas SET status='cancelada', observacoes=COALESCE(observacoes,'')||? WHERE id=?").run(`\nCancelada em ${dataBR(today())} por ${req.user.nome}. ${req.body.motivo || ''}`, s.id);
-      db.prepare("UPDATE lancamentos SET status='cancelado' WHERE venda_id=?").run(s.id);
-      db.prepare("UPDATE veiculos SET status='disponivel', data_venda=NULL WHERE id=?").run(s.veiculo_id);
-    })();
+    cancelarVenda(req.params.id, req.body.motivo, req.user);
     res.json({ ok: true });
   });
 
@@ -334,11 +333,11 @@ module.exports = function (api, can) {
       if (!s) throw bad('Venda não encontrada.');
       vId = vId || s.veiculo_id; pId = pId || s.cliente_id;
     }
-    if (m.tipo === 'recibo_compra' && vId && !pId) {
+    if (DOC_FORNECEDOR.includes(m.tipo) && vId && !pId) {
       const v = db.prepare('SELECT fornecedor_id FROM veiculos WHERE id=?').get(vId);
       pId = v && v.fornecedor_id;
     }
-    const ctx = buildContext({ venda_id, veiculo_id: vId, pessoa_id: m.tipo === 'recibo_compra' ? null : pId });
+    const ctx = buildContext({ venda_id, veiculo_id: vId, pessoa_id: DOC_FORNECEDOR.includes(m.tipo) ? null : pId });
     const conteudo = renderTemplate(m.conteudo, ctx);
     const v = vId ? db.prepare('SELECT * FROM veiculos WHERE id=?').get(vId) : null;
     const t = titulo || `${m.nome}${v ? ' – ' + descVeiculo(v) : ''}`;
@@ -360,7 +359,7 @@ module.exports = function (api, can) {
   api.get('/documentos/:id/pdf', can('documentos'), async (req, res) => {
     const d = db.prepare('SELECT * FROM documentos WHERE id=?').get(req.params.id);
     if (!d) return res.status(404).end();
-    const buf = await documentoPDF(d, buildContext(d.tipo === 'recibo_compra' ? { veiculo_id: d.veiculo_id } : d));
+    const buf = await documentoPDF(d, ctxDoc(d));
     res.setHeader('Content-Type', 'application/pdf');
     res.setHeader('Content-Disposition', `${req.query.download ? 'attachment' : 'inline'}; filename="${d.titulo.replace(/[^\w\- ]+/g, '').slice(0, 60) || 'documento'}.pdf"`);
     res.send(buf);
@@ -373,7 +372,7 @@ module.exports = function (api, can) {
     const link = `${baseUrl(req)}/assinar/${d.token}`;
     const incluirLink = req.body.incluir_link !== false && !d.assinado_em;
     const msg = (req.body.mensagem || `Olá${d.pessoa_nome ? ', ' + d.pessoa_nome.split(' ')[0] : ''}!\n\nSegue em anexo o documento "${d.titulo}".`) + (incluirLink ? `\n\nPara assinar eletronicamente, acesse: ${link}` : '') + `\n\n${s.empresa_nome}${s.telefone ? '\n' + s.telefone : ''}`;
-    const pdf = await documentoPDF(d, buildContext(d.tipo === 'recibo_compra' ? { veiculo_id: d.veiculo_id } : d));
+    const pdf = await documentoPDF(d, ctxDoc(d));
     await sendMail({ to, subject: req.body.assunto || `${d.titulo} – ${s.empresa_nome}`, text: msg, attachments: [{ filename: `documento-${d.id}.pdf`, content: pdf }] });
     db.prepare("UPDATE documentos SET enviado_email_em=datetime('now','localtime'), status=CASE WHEN status='gerado' THEN 'enviado' ELSE status END WHERE id=?").run(d.id);
     res.json({ ok: true, to });
@@ -393,3 +392,17 @@ module.exports = function (api, can) {
   });
 };
 module.exports.waNumber = waNumber;
+module.exports.DOC_FORNECEDOR = DOC_FORNECEDOR;
+
+// cancela a venda: estorna os lançamentos e o veículo volta ao estoque. Usado também pelo distrato de venda.
+function cancelarVenda(id, motivo, user) {
+  const s = db.prepare('SELECT * FROM vendas WHERE id=?').get(id);
+  if (!s || s.status === 'cancelada') throw bad('Venda não encontrada ou já cancelada.');
+  db.transaction(() => {
+    db.prepare("UPDATE vendas SET status='cancelada', observacoes=COALESCE(observacoes,'')||? WHERE id=?").run(`\nCancelada em ${dataBR(today())} por ${user.nome}. ${motivo || ''}`, s.id);
+    db.prepare("UPDATE lancamentos SET status='cancelado' WHERE venda_id=?").run(s.id);
+    db.prepare("UPDATE veiculos SET status='disponivel', data_venda=NULL WHERE id=?").run(s.veiculo_id);
+  })();
+  return s;
+}
+module.exports.cancelarVenda = cancelarVenda;

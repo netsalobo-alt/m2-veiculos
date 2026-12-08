@@ -32,7 +32,7 @@ export const parseMoney = (s) => { if (typeof s === 'number') return s; s = Stri
 export const moneyInput = (v) => (v == null || v === '' ? '' : Number(v).toLocaleString('pt-BR', { minimumFractionDigits: 2, maximumFractionDigits: 2 }));
 
 export const CATEG = { carro: 'Carro', moto: 'Moto', bike: 'Bike elétrica' };
-export const STATUS_V = { preparacao: ['Em preparação', 'info'], disponivel: ['Disponível', 'ok'], reservado: ['Reservado', 'warn'], vendido: ['Vendido', 'dark'] };
+export const STATUS_V = { preparacao: ['Em preparação', 'info'], disponivel: ['Disponível', 'ok'], reservado: ['Reservado', 'warn'], vendido: ['Vendido', 'dark'], devolvido: ['Devolvido', 'bad'] };
 export const FORMAS = { dinheiro: 'Dinheiro', pix: 'PIX', transferencia: 'Transferência', cartao_debito: 'Cartão de débito', cartao_credito: 'Cartão de crédito', boleto: 'Boleto', financiamento: 'Financiamento', cheque: 'Cheque', troca: 'Veículo na troca', outro: 'Outro' };
 export const PERFIS = { admin: 'Administrador', gerente: 'Gerente', vendedor: 'Vendedor', financeiro: 'Financeiro' };
 export const pill = (txt, cls = '') => `<span class="pill ${cls}">${esc(txt)}</span>`;

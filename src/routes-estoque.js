@@ -44,6 +44,10 @@ const strip = (req, o) => {
 // lançamento financeiro da compra
 function syncCompraLancamento(v, userId) {
   const ex = db.prepare("SELECT id,status FROM lancamentos WHERE veiculo_id=? AND categoria='Compra de veículos' AND venda_id IS NULL").get(v.id);
+  if (v.status === 'devolvido') { // entrada desfeita por distrato: a compra fica cancelada no financeiro
+    if (ex) db.prepare("UPDATE lancamentos SET status='cancelado' WHERE id=?").run(ex.id);
+    return;
+  }
   if (v.origem !== 'compra' || !(v.valor_compra > 0)) {
     if (ex) db.prepare('DELETE FROM lancamentos WHERE id=?').run(ex.id);
     return;
@@ -94,7 +98,7 @@ const nomeOriginal = (n) => { try { return Buffer.from(n, 'latin1').toString('ut
 module.exports = function (api, can) {
   api.get('/veiculos', can('estoque'), (req, res) => {
     const where = [], params = [];
-    if (req.query.status === 'estoque') where.push("v.status!='vendido'");
+    if (req.query.status === 'estoque') where.push("v.status NOT IN ('vendido','devolvido')");
     else if (req.query.status) { where.push('v.status=?'); params.push(req.query.status); }
     if (req.query.categoria) { where.push('v.categoria=?'); params.push(req.query.categoria); }
     if (req.query.q) {
@@ -104,7 +108,7 @@ module.exports = function (api, can) {
     const rows = db.prepare(`SELECT v.*, p.nome fornecedor_nome,
         (SELECT arquivo FROM veiculo_fotos f WHERE f.veiculo_id=v.id ORDER BY ordem,id LIMIT 1) foto
       FROM veiculos v LEFT JOIN pessoas p ON p.id=v.fornecedor_id
-      ${where.length ? 'WHERE ' + where.join(' AND ') : ''} ORDER BY v.status='vendido', v.data_entrada DESC, v.id DESC`).all(...params);
+      ${where.length ? 'WHERE ' + where.join(' AND ') : ''} ORDER BY v.status IN ('vendido','devolvido'), v.data_entrada DESC, v.id DESC`).all(...params);
     res.json(rows.map((r) => strip(req, enrich(r))));
   });
 
@@ -148,6 +152,9 @@ module.exports = function (api, can) {
     if (!cur) return res.status(404).json({ error: 'Veículo não encontrado.' });
     if (d.status && d.status !== cur.status && (d.status === 'vendido' || cur.status === 'vendido')) {
       throw bad('Para marcar como vendido registre uma venda; para desfazer, cancele a venda.');
+    }
+    if (d.status && d.status !== cur.status && (d.status === 'devolvido' || cur.status === 'devolvido')) {
+      throw bad('Para devolver o veículo use "Cancelar compra" na aba Entrada; para desfazer, use "Reativar entrada".');
     }
     const keys = Object.keys(d);
     const tx = db.transaction(() => {
@@ -408,7 +415,7 @@ module.exports = function (api, can) {
     res.json({ valor: await atualizarUm(v) });
   });
   api.post('/fipe/atualizar-todos', can('estoque'), async (req, res) => {
-    const list = db.prepare("SELECT * FROM veiculos WHERE status!='vendido' AND fipe_marca IS NOT NULL AND fipe_modelo IS NOT NULL AND fipe_ano IS NOT NULL").all();
+    const list = db.prepare("SELECT * FROM veiculos WHERE status NOT IN ('vendido','devolvido') AND fipe_marca IS NOT NULL AND fipe_modelo IS NOT NULL AND fipe_ano IS NOT NULL").all();
     let ok = 0; const erros = [];
     for (const v of list) {
       try { await atualizarUm(v); ok++; } catch (e) { erros.push(`${descVeiculo(v)}: ${e.message}`); }
@@ -418,3 +425,5 @@ module.exports = function (api, can) {
   });
 };
 module.exports.enrich = enrich;
+module.exports.syncCompraLancamento = syncCompraLancamento;
+module.exports.strip = strip;

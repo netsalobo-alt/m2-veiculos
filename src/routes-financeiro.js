@@ -161,7 +161,7 @@ function relDreGerencial(ano) {
 }
 
 function relEstoque() {
-  const rows = db.prepare("SELECT * FROM veiculos WHERE status!='vendido' ORDER BY data_entrada").all().map(enrich);
+  const rows = db.prepare("SELECT * FROM veiculos WHERE status NOT IN ('vendido','devolvido') ORDER BY data_entrada").all().map(enrich);
   const faixas = [['0–30 dias', 0, 30], ['31–60 dias', 31, 60], ['61–90 dias', 61, 90], ['Mais de 90 dias', 91, 1e9]].map(([nome, a, b]) => {
     const l = rows.filter((r) => r.dias_patio >= a && r.dias_patio <= b);
     return { nome, qtd: l.length, investido: l.reduce((x, r) => x + r.custo_total, 0) };

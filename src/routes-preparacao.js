@@ -40,7 +40,7 @@ function resumo(itens) {
 function indicadores(userId) {
   const hoje = today();
   const r = db.prepare(`SELECT COUNT(*) abertas, COALESCE(SUM(p.prazo IS NOT NULL AND p.prazo<?),0) vencidas, COALESCE(SUM(p.responsavel_id=?),0) minhas,
-    COUNT(DISTINCT p.veiculo_id) veiculos FROM veiculo_preparacao p JOIN veiculos v ON v.id=p.veiculo_id WHERE v.status!='vendido' AND ${ABERTA}`).get(hoje, userId);
+    COUNT(DISTINCT p.veiculo_id) veiculos FROM veiculo_preparacao p JOIN veiculos v ON v.id=p.veiculo_id WHERE v.status NOT IN ('vendido','devolvido') AND ${ABERTA}`).get(hoje, userId);
   return r;
 }
 
@@ -148,7 +148,7 @@ function rotas(api, can) {
   // ----- visão geral: etapas de todos os carros no estoque -----
   api.get('/preparacao', can('estoque'), (req, res) => {
     const hoje = today();
-    const where = ["v.status!='vendido'"]; const params = [];
+    const where = ["v.status NOT IN ('vendido','devolvido')"]; const params = [];
     const sit = req.query.situacao || 'abertas';
     if (sit === 'abertas') where.push(ABERTA);
     else if (sit === 'vencidas') { where.push(ABERTA, 'p.prazo IS NOT NULL AND p.prazo<?'); params.push(hoje); }

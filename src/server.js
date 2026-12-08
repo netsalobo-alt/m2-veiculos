@@ -146,6 +146,7 @@ require('./backup').rotas(api, can);
 require('./routes-contas-fixas').rotas(api, can);
 require('./routes-funcionarios')(api, can);
 require('./routes-preparacao').rotas(api, can);
+require('./routes-entrada')(api, can);
 require('./recibo').rotas(api, can);
 require('./fiscal').rotas(api, can);
 app.use('/api', api);

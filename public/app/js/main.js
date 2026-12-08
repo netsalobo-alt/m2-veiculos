@@ -12,6 +12,7 @@ const NAV = [
   { grp: 'Documentos' },
   { href: '#/documentos', label: 'Documentos', icon: 'doc', perm: 'documentos', page: 'documentos' },
   { href: '#/modelos', label: 'Modelos de contrato', icon: 'tpl', perm: 'documentos', page: 'modelos' },
+  { href: '#/distratos', label: 'Distratos', icon: 'refresh', perm: 'estoque', page: 'distratos' },
   { grp: 'Financeiro' },
   { href: '#/financeiro', label: 'Fluxo de caixa', icon: 'cash', perm: 'financeiro', page: 'financeiro' },
   { href: '#/lancamentos', label: 'Contas a pagar e receber', icon: 'list', perm: 'financeiro', page: 'lancamentos' },
@@ -46,6 +47,7 @@ const ROUTES = [
   [/^\/documentos$/, 'documentos', 'list'],
   [/^\/documento\/(\d+)$/, 'documentos', 'detail'],
   [/^\/modelos$/, 'modelos', 'list'],
+  [/^\/distratos$/, 'distratos', 'list'],
   [/^\/modelo\/(\d+|novo)$/, 'modelos', 'edit'],
   [/^\/financeiro$/, 'financeiro', 'fluxo'],
   [/^\/lancamentos$/, 'financeiro', 'lancamentos'],
@@ -106,7 +108,7 @@ async function route() {
     const m = path.match(re);
     if (!m) continue;
     document.querySelectorAll('.side a[data-page]').forEach((a) => a.toggleAttribute('aria-current', false));
-    const navPage = { estoque: 'estoque', vendas: 'vendas', pessoas: 'pessoas', documentos: 'documentos', modelos: 'modelos', leads: 'leads', usuarios: 'usuarios', config: 'config', site: 'site', socios: 'socios', relatorios: 'relatorios', dashboard: 'dashboard', contasfixas: 'contasfixas', funcionarios: 'funcionarios', dre: 'dre', preparacao: 'preparacao', fiscal: fn === 'operacoes' ? 'fiscalops' : 'fiscal' }[mod] || (fn === 'fluxo' ? 'financeiro' : 'lancamentos');
+    const navPage = { estoque: 'estoque', vendas: 'vendas', pessoas: 'pessoas', documentos: 'documentos', modelos: 'modelos', leads: 'leads', usuarios: 'usuarios', config: 'config', site: 'site', socios: 'socios', relatorios: 'relatorios', dashboard: 'dashboard', contasfixas: 'contasfixas', funcionarios: 'funcionarios', dre: 'dre', preparacao: 'preparacao', distratos: 'distratos', fiscal: fn === 'operacoes' ? 'fiscalops' : 'fiscal' }[mod] || (fn === 'fluxo' ? 'financeiro' : 'lancamentos');
     const a = document.querySelector(`.side a[data-page="${navPage}"]`);
     if (a) a.setAttribute('aria-current', 'page');
     view.innerHTML = '<div class="empty">Carregando…</div>';
