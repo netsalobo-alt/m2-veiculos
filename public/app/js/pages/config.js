@@ -1,7 +1,47 @@
-import { get, put, post, esc, toast, fail, field, selectField, areaField, modal, confirmDlg, can, pill, dth, icon } from '../core.js';
+import { get, put, post, del, api, esc, toast, fail, field, selectField, areaField, modal, confirmDlg, can, pill, dth, icon, state } from '../core.js';
 
 const tam = (b) => (b > 1048576 ? `${(b / 1048576).toFixed(1).replace('.', ',')} MB` : `${Math.max(1, Math.round(b / 1024))} KB`);
 const quando = (iso) => (iso ? new Date(iso).toLocaleString('pt-BR', { dateStyle: 'short', timeStyle: 'short' }) : '–');
+
+// cartão do certificado digital A1 (assina os PDFs dos documentos). Fica fora do envio do formulário (sem "name").
+async function certCard(view) {
+  const box = view.querySelector('#cert-body'); if (!box) return;
+  const c = await get('/certificado');
+  const admin = state.user.perfil === 'admin';
+  const data = (iso) => (iso ? new Date(iso).toLocaleDateString('pt-BR') : '–');
+  view.querySelector('#cert-pill').innerHTML = !c.instalado ? pill('Não instalado') : c.erro ? pill('Com problema', 'bad') : c.vencido ? pill('Vencido', 'bad')
+    : c.assinar ? pill(c.dias_restantes <= 30 ? `Ativo · vence em ${c.dias_restantes} dias` : 'Ativo', c.dias_restantes <= 30 ? 'warn' : 'ok') : pill('Instalado · assinatura desligada', 'warn');
+  box.innerHTML = `<p class="muted" style="margin:-6px 0 10px">Com o certificado A1 (ICP-Brasil) da empresa, todo PDF de contrato, recibo, termo, procuração e distrato sai <strong>assinado digitalmente pela loja</strong>, no padrão PAdES, que o Adobe Reader e o validador do ITI (validar.iti.gov.br) reconhecem. O cliente continua assinando pelo link. Use o mesmo arquivo .pfx da NF-e. O arquivo e a senha ficam guardados só no servidor.</p>
+    ${c.instalado && !c.erro ? `<div class="kv"><span>Titular</span><strong>${esc(c.titular)}${c.documento ? ` · ${esc(c.documento)}` : ''}</strong></div>
+      <div class="kv"><span>Emitido por</span><strong>${esc(c.emissor)}</strong></div>
+      <div class="kv"><span>Validade</span><strong class="${c.vencido ? 'neg' : ''}">${data(c.valido_de)} a ${data(c.valido_ate)}</strong></div>` : ''}
+    ${c.erro ? `<div class="alert" style="margin:10px 0">${esc(c.erro)} Envie o certificado de novo.</div>` : ''}
+    ${c.vencido ? '<div class="alert" style="margin:10px 0">O certificado venceu e os PDFs não estão sendo assinados. Envie o certificado renovado.</div>' : ''}
+    ${admin ? `<div style="display:flex;gap:10px;flex-wrap:wrap;margin-top:14px">
+        <button type="button" class="btn" id="cert-up">${icon('plus')}${c.instalado ? 'Trocar certificado' : 'Enviar certificado A1'}</button>
+        ${c.instalado && !c.erro && !c.vencido ? `<button type="button" class="btn ghost" id="cert-tg">${c.assinar ? 'Desligar assinatura' : 'Ligar assinatura'}</button>` : ''}
+        ${c.instalado ? '<button type="button" class="btn ghost danger" id="cert-rm">Remover</button>' : ''}</div>`
+      : '<p class="hint">Só administradores podem enviar ou trocar o certificado.</p>'}`;
+  const on = (id, fn) => { const b = box.querySelector(id); if (b) b.onclick = () => Promise.resolve(fn()).catch(fail); };
+  on('#cert-up', () => modal({
+    title: 'Certificado digital A1', submitLabel: 'Instalar certificado',
+    body: `<label>Arquivo do certificado (.pfx ou .p12)<input type="file" name="arquivo" accept=".pfx,.p12,application/x-pkcs12" required></label>
+      ${field('Senha do certificado', 'senha', '', { type: 'password', attrs: 'autocomplete="new-password" required' })}
+      <p class="hint">A senha é a mesma usada para instalar o certificado no computador ou na Notavia. Depois de instalado, os PDFs passam a sair assinados.</p>`,
+    onSubmit: async (d, form) => {
+      const arq = form.querySelector('[name=arquivo]').files[0];
+      if (!arq) throw new Error('Selecione o arquivo do certificado.');
+      const fd = new FormData(); fd.append('arquivo', arq); fd.append('senha', d.senha || '');
+      await api('/certificado', { method: 'POST', body: fd });
+      toast('Certificado instalado. Os PDFs passam a sair assinados.'); certCard(view).catch(fail);
+    },
+  }));
+  on('#cert-tg', async () => { await put('/certificado/assinar', { ativo: !c.assinar }); toast(c.assinar ? 'Assinatura dos PDFs desligada.' : 'Assinatura dos PDFs ligada.'); certCard(view).catch(fail); });
+  on('#cert-rm', async () => {
+    if (!(await confirmDlg('Remover o certificado do sistema? Os PDFs deixam de sair assinados (os já baixados continuam assinados).', 'Remover'))) return;
+    await del('/certificado'); toast('Certificado removido.'); certCard(view).catch(fail);
+  });
+}
 
 // cartão de backup (só administradores)
 async function backupCard(view) {
@@ -77,6 +117,7 @@ export async function render(view, { params = {} } = {}) {
       ${field('CEST moto (opcional)', 'notavia_cest_moto', s.notavia_cest_moto, { cls: 'c4', attrs: 'inputmode="numeric"' })}
       ${field('CEST bike (opcional)', 'notavia_cest_bike', s.notavia_cest_bike, { cls: 'c4', attrs: 'inputmode="numeric"' })}
       ${field('Endereço da API', 'notavia_url', s.notavia_url, { cls: 'c8', hint: 'Normalmente https://app.notavia.com.br' })}</div></section>
+    <section class="card" id="cert"><div class="card-h"><h2>Certificado digital A1 · assinatura dos PDFs</h2><span id="cert-pill"></span></div><div id="cert-body"><div class="empty" style="padding:16px">Carregando…</div></div></section>
     <section class="card"><div class="card-h"><h2>Leitura de recibo (IA)</h2>${s.openai_api_key ? '<span class="pill ok">Configurada</span>' : '<span class="pill">Não configurada</span>'}</div>
       <p class="muted" style="margin:-6px 0 4px">Na aba Custos do veículo, o botão "Ler recibo" usa a OpenAI para ler a foto ou o PDF da nota e preencher valor, data, fornecedor e categoria. Crie a chave em <strong>platform.openai.com</strong> → API keys. Cada leitura gasta alguns centavos dos seus créditos na OpenAI.</p><div class="form-grid">
       ${field('Chave da API da OpenAI', 'openai_api_key', s.openai_api_key, { type: 'password', cls: 'c8', attrs: 'autocomplete="off" placeholder="sk-..."', hint: s.openai_api_key ? 'Chave configurada. Para trocar, apague e cole a nova.' : 'Sem chave, o botão "Ler recibo" avisa que a leitura não está configurada.' })}
@@ -108,6 +149,7 @@ export async function render(view, { params = {} } = {}) {
     try { await put('/config', d); location.href = '/api/olx/conectar'; } catch (err) { fail(err); }
   };
   if (can('usuarios')) backupCard(view).catch(fail);
+  certCard(view).catch(fail);
   const des = view.querySelector('#olx-des');
   if (des) des.onclick = async () => { if (await confirmDlg('Desconectar a conta da OLX? Os anúncios já publicados continuam na OLX.', 'Desconectar')) { await post('/olx/desconectar'); toast('Conta da OLX desconectada.'); render(view, {}); } };
   view.querySelector('#teste').onclick = () => modal({

@@ -84,6 +84,7 @@ module.exports = function (api, can) {
     s.notavia_api_key = s.notavia_api_key ? '********' : '';
     s.olx_client_secret = s.olx_client_secret ? '********' : '';
     delete s.olx_access_token; // nunca sai do servidor
+    delete s.cert_senha;
     res.json(s);
   });
   api.put('/config', can('config'), (req, res) => {
@@ -91,7 +92,7 @@ module.exports = function (api, can) {
     const tx = db.transaction((o) => {
       for (const [k, v] of Object.entries(o)) {
         if ((k === 'smtp_pass' || k === 'fipe_token' || k === 'olx_client_secret' || k === 'openai_api_key' || k === 'notavia_api_key') && v === '********') continue;
-        if (['olx_access_token', 'olx_conta', 'olx_conectado_em', 'site_conteudo'].includes(k)) continue; // gravados só pelo próprio sistema
+        if (['olx_access_token', 'olx_conta', 'olx_conectado_em', 'site_conteudo', 'cert_senha', 'assinar_pdfs'].includes(k)) continue; // gravados só pelo próprio sistema
         up.run(k, v == null ? '' : String(v));
       }
     });

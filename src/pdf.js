@@ -155,10 +155,18 @@ async function documentoPDF(d, ctx) {
   if (d.assinado_em) {
     foot = `Assinado eletronicamente por ${d.assinatura_nome} (CPF/CNPJ ${d.assinatura_doc}) em ${d.assinado_em} · IP ${d.assinatura_ip} · Hash SHA-256 do conteúdo: ${d.assinatura_hash}`;
   }
+  const cert = require('./certificado'); // carregado aqui para não criar dependência circular
+  const assinar = cert.assinaturaAtiva();
+  if (assinar) foot += ' · PDF assinado digitalmente pela loja com certificado ICP-Brasil';
   const pages = doc.bufferedPageRange();
   for (let i = pages.start; i < pages.start + pages.count; i++) { doc.switchToPage(i); header(doc, s); }
   footer(doc, foot);
-  return toBuffer(doc);
+  const buf = await toBuffer(doc);
+  if (!assinar) return buf;
+  try { return await cert.assinarPDF(buf, { motivo: d.titulo }); } catch (e) {
+    console.error('[M2] Falha ao assinar o PDF com o certificado da loja:', e.message);
+    return buf;
+  }
 }
 
 // Relatório genérico em tabela
