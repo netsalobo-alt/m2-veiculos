@@ -6,8 +6,8 @@ const { db, DATA_DIR, getSettings, contaPadrao } = require('./db');
 const { today, diasEntre, descVeiculo } = require('./util');
 const { bad, pick } = require('./routes-cadastros');
 
-const VEIC_FIELDS = ['categoria', 'marca', 'modelo', 'versao', 'ano_fab', 'ano_mod', 'placa', 'renavam', 'chassi', 'cor', 'km', 'combustivel', 'cambio', 'portas', 'motor', 'autonomia', 'bateria', 'opcionais', 'descricao', 'data_entrada', 'fornecedor_id', 'origem', 'valor_compra', 'compra_pago', 'forma_pagamento_compra', 'preco_venda', 'preco_minimo', 'status', 'publicado', 'destaque', 'condicao', 'esconde_preco', 'carroceria', 'caracteristicas', 'numero_motor', 'envelope', 'video_url', 'obs_internas', 'nfe_chave'];
-const COST_SENSITIVE = ['valor_compra', 'compra_pago', 'forma_pagamento_compra', 'preco_minimo', 'custos_total', 'custo_total', 'margem', 'margem_pct', 'fornecedor_id', 'fornecedor_nome', 'custos', 'lucro'];
+const VEIC_FIELDS = ['categoria', 'marca', 'modelo', 'versao', 'ano_fab', 'ano_mod', 'placa', 'renavam', 'chassi', 'cor', 'km', 'combustivel', 'cambio', 'portas', 'motor', 'autonomia', 'bateria', 'opcionais', 'descricao', 'data_entrada', 'fornecedor_id', 'origem', 'valor_compra', 'compra_pago', 'forma_pagamento_compra', 'preco_venda', 'preco_minimo', 'status', 'publicado', 'destaque', 'condicao', 'esconde_preco', 'carroceria', 'caracteristicas', 'numero_motor', 'envelope', 'video_url', 'obs_internas', 'nfe_chave', 'proprietario_id', 'consultor_id', 'condutor_entrada', 'crv_tipo', 'crv_numero', 'crv_codigo', 'consignado_ate'];
+const COST_SENSITIVE = ['crv_codigo', 'valor_compra', 'compra_pago', 'forma_pagamento_compra', 'preco_minimo', 'custos_total', 'custo_total', 'margem', 'margem_pct', 'fornecedor_id', 'fornecedor_nome', 'fornecedor_doc', 'fornecedor_tel', 'custos', 'lucro'];
 
 const upload = multer({
   storage: multer.diskStorage({
@@ -109,7 +109,8 @@ module.exports = function (api, can) {
   });
 
   api.get('/veiculos/:id', can('estoque'), (req, res) => {
-    const v = db.prepare('SELECT v.*, p.nome fornecedor_nome FROM veiculos v LEFT JOIN pessoas p ON p.id=v.fornecedor_id WHERE v.id=?').get(req.params.id);
+    const v = db.prepare(`SELECT v.*, p.nome fornecedor_nome, p.cpf_cnpj fornecedor_doc, p.telefone fornecedor_tel, pr.nome proprietario_nome, pr.cpf_cnpj proprietario_doc, u.nome consultor_nome
+      FROM veiculos v LEFT JOIN pessoas p ON p.id=v.fornecedor_id LEFT JOIN pessoas pr ON pr.id=v.proprietario_id LEFT JOIN users u ON u.id=v.consultor_id WHERE v.id=?`).get(req.params.id);
     if (!v) return res.status(404).json({ error: 'Veículo não encontrado.' });
     const out = enrich(v);
     out.fotos = db.prepare('SELECT id,arquivo,ordem FROM veiculo_fotos WHERE veiculo_id=? ORDER BY ordem,id').all(v.id);

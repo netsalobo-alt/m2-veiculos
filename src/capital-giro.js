@@ -21,7 +21,7 @@ function calcular() {
   const vendas = db.prepare(`SELECT s.id venda_id, s.data_venda, s.veiculo_id, v.marca, v.modelo, v.versao, v.placa, v.origem,
       COALESCE(v.valor_compra,0) compra, (SELECT COALESCE(SUM(valor),0) FROM veiculo_custos c WHERE c.veiculo_id=v.id) custos
     FROM vendas s JOIN veiculos v ON v.id=s.veiculo_id WHERE s.status='concluida'`).all()
-    .map((s) => ({ ...s, veiculo: descVeiculo(s), custo: s.origem === 'consignado' ? 0 : r2(s.compra + s.custos), recuperado: 0 }));
+    .map((s) => ({ ...s, veiculo: descVeiculo(s), custo: ['consignado', 'intermediacao'].includes(s.origem) ? 0 : r2(s.compra + s.custos), recuperado: 0 }));
   const porVenda = new Map(vendas.map((s) => [s.venda_id, s]));
   // recebimentos confirmados das vendas, em ordem de recebimento
   const receb = db.prepare(`SELECT id, venda_id, valor, data_pagamento FROM lancamentos
@@ -39,7 +39,7 @@ function calcular() {
   const pag = db.prepare(`SELECT l.id, l.data_pagamento data, l.descricao, l.categoria, l.valor, l.veiculo_id, v.marca, v.modelo, v.versao, v.placa, v.status veiculo_status
     FROM lancamentos l LEFT JOIN veiculos v ON v.id=l.veiculo_id
     WHERE l.tipo='saida' AND l.status='pago' AND l.data_pagamento IS NOT NULL AND l.categoria IN ('Compra de veículos','Custos de veículos')
-      AND IFNULL(v.origem,'compra')!='consignado' ORDER BY l.data_pagamento, l.id`).all()
+      AND IFNULL(v.origem,'compra') NOT IN ('consignado','intermediacao') ORDER BY l.data_pagamento, l.id`).all()
     .map((p) => ({ ...p, mes: p.data.slice(0, 7), veiculo: p.marca ? descVeiculo(p) : '', grupo: !p.marca ? 'sem_veiculo' : p.veiculo_status === 'vendido' ? 'vendidos' : 'estoque' }));
   // aportes dos sócios (dinheiro novo que entrou para o giro)
   const apo = db.prepare(`SELECT l.id, l.data_pagamento data, l.descricao, l.valor, s.nome socio FROM lancamentos l LEFT JOIN socios s ON s.id=l.socio_id
