@@ -119,6 +119,7 @@ module.exports = function (api, can) {
     out.venda = db.prepare(`SELECT s.*, p.nome cliente_nome FROM vendas s JOIN pessoas p ON p.id=s.cliente_id WHERE s.veiculo_id=? AND s.status='concluida'`).get(v.id) || null;
     out.documentos = db.prepare('SELECT id,titulo,tipo,status,criado_em,assinado_em FROM documentos WHERE veiculo_id=? ORDER BY id DESC').all(v.id);
     out.anexos = db.prepare('SELECT a.id,a.nome,a.descricao,a.mime,a.tamanho,a.criado_em,u.nome criado_por_nome FROM veiculo_anexos a LEFT JOIN users u ON u.id=a.criado_por WHERE a.veiculo_id=? ORDER BY a.id DESC').all(v.id);
+    out.preparacao = require('./routes-preparacao').resumoVeiculo(v.id);
     if (out.venda) out.lucro = out.venda.valor_venda - out.custo_total - (out.venda.comissao_valor || 0);
     res.json(strip(req, out));
   });
@@ -133,6 +134,7 @@ module.exports = function (api, can) {
       const r = db.prepare(`INSERT INTO veiculos(${keys.join(',')}) VALUES (${keys.map(() => '?').join(',')})`).run(...keys.map((k) => d[k]));
       const v = db.prepare('SELECT * FROM veiculos WHERE id=?').get(r.lastInsertRowid);
       syncCompraLancamento(v, req.user.id);
+      if (v.status === 'preparacao') require('./routes-preparacao').criarChecklist(v.id);
       return v.id;
     });
     res.json({ id: tx() });

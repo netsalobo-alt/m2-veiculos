@@ -330,6 +330,47 @@ function contaPadrao() {
   return r ? r.id : null;
 }
 
+// preparação do veículo: etapas padrão da loja + checklist de cada carro
+db.exec(`
+CREATE TABLE IF NOT EXISTS prep_etapas (
+  id INTEGER PRIMARY KEY,
+  nome TEXT NOT NULL,
+  ordem INTEGER DEFAULT 0,
+  prazo_dias INTEGER,
+  ativo INTEGER NOT NULL DEFAULT 1
+);
+CREATE TABLE IF NOT EXISTS veiculo_preparacao (
+  id INTEGER PRIMARY KEY,
+  veiculo_id INTEGER NOT NULL REFERENCES veiculos(id) ON DELETE CASCADE,
+  etapa_id INTEGER REFERENCES prep_etapas(id) ON DELETE SET NULL,
+  nome TEXT NOT NULL,
+  ordem INTEGER DEFAULT 0,
+  responsavel_id INTEGER REFERENCES users(id) ON DELETE SET NULL,
+  prazo TEXT,
+  situacao TEXT NOT NULL DEFAULT 'pendente', -- pendente | andamento | feito | na
+  observacao TEXT,
+  concluido_em TEXT,
+  atualizado_por INTEGER REFERENCES users(id) ON DELETE SET NULL,
+  atualizado_em TEXT DEFAULT (datetime('now','localtime'))
+);
+CREATE INDEX IF NOT EXISTS ix_prep_veic ON veiculo_preparacao(veiculo_id);
+CREATE INDEX IF NOT EXISTS ix_prep_sit ON veiculo_preparacao(situacao);`);
+if (!db.prepare('SELECT 1 FROM prep_etapas LIMIT 1').get()) {
+  const ins = db.prepare('INSERT INTO prep_etapas(nome,ordem,prazo_dias) VALUES (?,?,?)');
+  [['Revisão mecânica', 3], ['Funilaria e pintura', 7], ['Pneus e rodas', 3], ['Elétrica e ar-condicionado', 3], ['Higienização e polimento', 2], ['Documentação e vistoria', 5], ['Fotos para anúncio', 1], ['Conferência final', 1]]
+    .forEach(([n, p], i) => ins.run(n, i + 1, p));
+}
+// carros que já estavam "em preparação" ganham o checklist padrão uma única vez
+if (!db.prepare("SELECT 1 FROM settings WHERE key='prep_checklist_v1'").get()) {
+  const veics = db.prepare("SELECT id FROM veiculos WHERE status='preparacao' AND id NOT IN (SELECT veiculo_id FROM veiculo_preparacao)").all();
+  const etapas = db.prepare('SELECT * FROM prep_etapas WHERE ativo=1 ORDER BY ordem,id').all();
+  const ins = db.prepare('INSERT INTO veiculo_preparacao(veiculo_id,etapa_id,nome,ordem) VALUES (?,?,?,?)');
+  db.transaction(() => {
+    veics.forEach((v) => etapas.forEach((e) => ins.run(v.id, e.id, e.nome, e.ordem)));
+    db.prepare("INSERT INTO settings(key,value) VALUES ('prep_checklist_v1',?)").run(`${new Date().toISOString()} · ${veics.length} veículo(s)`);
+  })();
+}
+
 function getSettings() {
   const o = {};
   for (const r of db.prepare('SELECT key,value FROM settings').all()) o[r.key] = r.value;

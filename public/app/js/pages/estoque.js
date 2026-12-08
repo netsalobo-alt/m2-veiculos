@@ -1,3 +1,4 @@
+import { checklist as prepChecklist } from './preparacao.js';
 import { get, post, put, del, api, esc, brl, num, pct, dt, dth, today, can, modal, confirmDlg, toast, fail, field, moneyField, selectField, areaField, table, bindRows, statusVeic, vdesc, CATEG, STATUS_V, FORMAS, fotoUrl, icon, pill, pessoaPicker, formData, parseMoney, moneyInput, erroAporte } from '../core.js';
 import { setCrumbs } from '../main.js';
 import { gerarDocumento } from './documentos.js';
@@ -9,7 +10,8 @@ const CUSTO_CATS = ['Mecânica', 'Funilaria e pintura', 'Pneus', 'Elétrica', 'E
 const listState = { status: 'estoque', categoria: '', q: '' };
 
 // ------------------------------------------------------------------ lista
-export async function list(view) {
+export async function list(view, { params = {} } = {}) {
+  if (params.status !== undefined) listState.status = params.status;
   setCrumbs('Estoque');
   view.innerHTML = `<div class="ph"><div><p class="eyebrow">COMERCIAL</p><h1>Estoque</h1><p>Carros, motos e bikes elétricas: compra, custos, FIPE e tempo no pátio.</p></div>
     <div class="acts">${can('estoque') ? `<button class="btn ghost" id="fipe-all">${icon('refresh')}Atualizar FIPE do estoque</button>` : ''}<a class="btn" href="#/estoque/novo">${icon('plus')}Cadastrar veículo</a></div></div>
@@ -207,7 +209,8 @@ export async function detail(view, { id, params }) {
   if (params.tab) tabAtual = params.tab;
   const custo = can('custos');
   const capa = v.fotos[0];
-  const tabs = [['resumo', 'Resumo'], ...(custo ? [['custos', `Custos (${v.custos.length})`], ['investimento', 'Investimento']] : []), ['fipe', 'FIPE'], ['fotos', `Fotos (${v.fotos.length})`], ['documentos', `Documentos (${v.documentos.length + (v.anexos || []).length})`], ...(v.categoria !== 'bike' ? [['olx', 'OLX']] : [])];
+  const pr = v.preparacao || { total: 0 };
+  const tabs = [['resumo', 'Resumo'], ['preparacao', pr.total ? `Preparação (${pr.feitos}/${pr.total})` : 'Preparação'], ...(custo ? [['custos', `Custos (${v.custos.length})`], ['investimento', 'Investimento']] : []), ['fipe', 'FIPE'], ['fotos', `Fotos (${v.fotos.length})`], ['documentos', `Documentos (${v.documentos.length + (v.anexos || []).length})`], ...(v.categoria !== 'bike' ? [['olx', 'OLX']] : [])];
   if (!tabs.find((t) => t[0] === tabAtual)) tabAtual = 'resumo';
 
   view.innerHTML = `<div class="ph"><div class="vhead">
@@ -230,7 +233,7 @@ export async function detail(view, { id, params }) {
   view.querySelector('#b-dup').onclick = () => duplicar(v);
   const reload = () => detail(view, { id, params: {} });
   const tab = view.querySelector('#tab');
-  ({ resumo: tabResumo, custos: tabCustos, fipe: tabFipe, fotos: tabFotos, documentos: (t, x) => tabDocs(t, x, reload), olx: tabOlx, investimento: tabInvest })[tabAtual](tab, v, reload);
+  ({ resumo: tabResumo, custos: tabCustos, fipe: tabFipe, fotos: tabFotos, documentos: (t, x) => tabDocs(t, x, reload), olx: tabOlx, investimento: tabInvest, preparacao: (t, x) => prepChecklist(t, x, reload).catch(fail) })[tabAtual](tab, v, reload);
 }
 
 // ------------------------------------------------------------------ duplicar anúncio (ex.: a mesma bike em várias cores)

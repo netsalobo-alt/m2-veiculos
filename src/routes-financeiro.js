@@ -24,7 +24,7 @@ function relVendas(de, ate) {
   const linhas = rows.map((s) => {
     const v = enrich(db.prepare('SELECT * FROM veiculos WHERE id=?').get(s.veiculo_id));
     const lucro = s.valor_venda - v.custo_total - (s.comissao_valor || 0);
-    return { id: s.id, data: s.data_venda, veiculo: descVeiculo(v), placa: v.placa, categoria: v.categoria, cliente: s.cliente, vendedor: s.vendedor || '', valor: s.valor_venda, compra: v.valor_compra, custos: v.custos_total, comissao: s.comissao_valor || 0, lucro, dias: v.dias_patio, fipe: v.fipe_valor };
+    return { id: s.id, data: s.data_venda, veiculo: descVeiculo(v), modelo: [v.marca, v.modelo].filter(Boolean).join(' '), placa: v.placa, categoria: v.categoria, cliente: s.cliente, vendedor: s.vendedor || '', valor: s.valor_venda, compra: v.valor_compra, custos: v.custos_total, comissao: s.comissao_valor || 0, lucro, dias: v.dias_patio, fipe: v.fipe_valor };
   });
   const tot = linhas.reduce((a, l) => ({ valor: a.valor + l.valor, compra: a.compra + l.compra, custos: a.custos + l.custos, comissao: a.comissao + l.comissao, lucro: a.lucro + l.lucro, dias: a.dias + l.dias }), { valor: 0, compra: 0, custos: 0, comissao: 0, lucro: 0, dias: 0 });
   const agrupa = (key) => Object.values(linhas.reduce((m, l) => {
@@ -335,21 +335,50 @@ module.exports = function (api, can) {
     const est = relEstoque();
     const ini = firstOfMonth();
     const vm = relVendas(ini, today());
+    const ymd = (d) => `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
     const meses = [];
-    for (let i = 5; i >= 0; i--) {
+    for (let i = 11; i >= 0; i--) {
       const d = new Date(); d.setDate(1); d.setMonth(d.getMonth() - i);
-      const a = d.toISOString().slice(0, 8) + '01';
-      const e = new Date(d.getFullYear(), d.getMonth() + 1, 0); const b = `${e.getFullYear()}-${String(e.getMonth() + 1).padStart(2, '0')}-${String(e.getDate()).padStart(2, '0')}`;
+      const a = ymd(d);
+      const b = ymd(new Date(d.getFullYear(), d.getMonth() + 1, 0));
       const r = relVendas(a, b);
       meses.push({ mes: a.slice(0, 7), qtd: r.qtd, valor: r.total.valor, lucro: verCusto ? r.total.lucro : null });
     }
+    // mês anterior completo, para comparar
+    const ant = meses[10];
+    // últimos 12 meses: tempo médio para vender e modelos que mais dão resultado
+    const d12 = new Date(); d12.setFullYear(d12.getFullYear() - 1); d12.setDate(d12.getDate() + 1);
+    const v12 = relVendas(ymd(d12), today());
+    const modelos = Object.values(v12.linhas.reduce((m, l) => {
+      const k = l.modelo || l.veiculo;
+      m[k] = m[k] || { modelo: k, qtd: 0, valor: 0, lucro: 0, dias: 0 };
+      m[k].qtd++; m[k].valor += l.valor; m[k].lucro += l.lucro; m[k].dias += l.dias;
+      return m;
+    }, {})).map((x) => ({ modelo: x.modelo, qtd: x.qtd, valor: x.valor, lucro: verCusto ? x.lucro : null, lucro_medio: verCusto ? x.lucro / x.qtd : null, dias: Math.round(x.dias / x.qtd) }))
+      .sort((a, b) => (verCusto ? b.lucro - a.lucro : b.qtd - a.qtd || b.valor - a.valor)).slice(0, 6);
     const porCat = ['carro', 'moto', 'bike'].map((c) => ({ categoria: c, qtd: est.linhas.filter((v) => v.categoria === c).length }));
-    const parados = est.linhas.filter((v) => v.dias_patio > 60).sort((a, b) => b.dias_patio - a.dias_patio).slice(0, 8)
-      .map((v) => ({ id: v.id, descricao: descVeiculo(v), placa: v.placa, dias: v.dias_patio, preco: v.preco_venda, fipe: v.fipe_valor }));
+    const curto = (v) => ({ id: v.id, descricao: descVeiculo(v), placa: v.placa, dias: v.dias_patio, preco: v.preco_venda, fipe: v.fipe_valor, investido: verCusto ? v.custo_total : null, status: v.status });
+    const parados = est.linhas.filter((v) => v.dias_patio > 60).sort((a, b) => b.dias_patio - a.dias_patio).slice(0, 8).map(curto);
+    const antigos = [...est.linhas].sort((a, b) => b.dias_patio - a.dias_patio).slice(0, 5).map(curto);
+    // pede atenção: o que impede o carro de vender
+    const comFoto = new Set(db.prepare('SELECT DISTINCT veiculo_id FROM veiculo_fotos').all().map((r) => r.veiculo_id));
+    const lista = (arr) => ({ qtd: arr.length, itens: arr.slice(0, 6).map(curto) });
+    const atencao = {
+      sem_foto: lista(est.linhas.filter((v) => !comFoto.has(v.id))),
+      fora_site: lista(est.linhas.filter((v) => v.status === 'disponivel' && !v.publicado)),
+      sem_preco: lista(est.linhas.filter((v) => !(v.preco_venda > 0))),
+      parados: lista(est.linhas.filter((v) => v.dias_patio > 60).sort((a, b) => b.dias_patio - a.dias_patio)),
+    };
+    const ranking = [...vm.por_vendedor].filter((g) => g.nome && g.nome !== '–').sort((a, b) => b.valor - a.valor)
+      .map((g) => ({ nome: g.nome, qtd: g.qtd, valor: g.valor, lucro: verCusto ? g.lucro : null }));
     const out = {
-      estoque: { qtd: est.qtd, por_categoria: porCat, tempo_medio: est.tempo_medio, anunciado: est.total.anunciado, investido: verCusto ? est.total.investido : null, faixas: est.faixas.map((f) => ({ nome: f.nome, qtd: f.qtd })) },
-      mes: { qtd: vm.qtd, valor: vm.total.valor, lucro: verCusto ? vm.total.lucro : null, ticket: vm.ticket },
-      meses, parados,
+      estoque: { qtd: est.qtd, por_categoria: porCat, tempo_medio: est.tempo_medio, anunciado: est.total.anunciado, investido: verCusto ? est.total.investido : null,
+        faixas: est.faixas.map((f) => ({ nome: f.nome, qtd: f.qtd, investido: verCusto ? f.investido : null })) },
+      mes: { qtd: vm.qtd, valor: vm.total.valor, lucro: verCusto ? vm.total.lucro : null, ticket: vm.ticket, custo: verCusto ? vm.total.compra + vm.total.custos : null },
+      anterior: { mes: ant.mes, qtd: ant.qtd, valor: ant.valor, lucro: ant.lucro },
+      tempo_vender: { dias: v12.tempo_medio, vendas: v12.qtd },
+      meses, parados, antigos, atencao, ranking, modelos,
+      preparacao: require('./routes-preparacao').indicadores(req.user.id),
       ultimas: vm.linhas.slice(-5).reverse().map((l) => ({ id: l.id, data: l.data, veiculo: l.veiculo, cliente: l.cliente, valor: l.valor })),
       leads_novos: db.prepare("SELECT COUNT(*) n FROM leads WHERE status='novo'").get().n,
       docs_pendentes: db.prepare("SELECT COUNT(*) n FROM documentos WHERE status='enviado'").get().n,

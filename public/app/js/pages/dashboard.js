@@ -1,6 +1,15 @@
 import { get, esc, brl, num, dt, can, state, barChart, MESES, CATEG, icon, today, table, fail } from '../core.js';
 import { setCrumbs } from '../main.js';
 
+const MES_CURTO = (m) => `${MESES[Number(m.slice(5)) - 1]}/${m.slice(2, 4)}`;
+// variação contra o mês anterior, em texto curto
+function delta(atual, antes, rotulo) {
+  if (!antes) return atual ? `<span class="dl-up">novo</span> vs ${rotulo}` : `sem movimento em ${rotulo}`;
+  const p = ((atual - antes) / Math.abs(antes)) * 100;
+  const cls = p > 0.5 ? 'dl-up' : p < -0.5 ? 'dl-down' : 'dl-eq';
+  return `<span class="${cls}">${p > 0 ? '▲' : p < 0 ? '▼' : '='} ${Math.abs(p).toLocaleString('pt-BR', { maximumFractionDigits: 0 })}%</span> vs ${rotulo}`;
+}
+
 export async function render(view) {
   setCrumbs('Painel');
   const d = await get('/dashboard');
@@ -8,18 +17,46 @@ export async function render(view) {
   const hora = new Date().getHours();
   const saud = hora < 12 ? 'Bom dia' : hora < 18 ? 'Boa tarde' : 'Boa noite';
   const mesNome = new Date().toLocaleDateString('pt-BR', { month: 'long', year: 'numeric' });
-  const totalFaixas = d.estoque.faixas.reduce((a, x) => a + x.qtd, 0) || 1;
+  const antRot = MES_CURTO(d.anterior.mes);
+  const verCusto = d.mes.lucro != null;
+  const margem = verCusto && d.mes.valor ? (d.mes.lucro / d.mes.valor) * 100 : null;
+  const totFaixaQtd = d.estoque.faixas.reduce((a, x) => a + x.qtd, 0) || 1;
+  const totFaixaInv = verCusto ? d.estoque.faixas.reduce((a, x) => a + (x.investido || 0), 0) || 1 : 1;
+  const FAIXA_COR = ['f0', 'f1', 'f2', 'f3'];
+  const p = d.preparacao;
+  const at = d.atencao;
+  const atItem = (k, titulo, dica, cls, href) => {
+    const a = at[k];
+    return `<details class="att-item ${a.qtd ? cls : 'zero'}" ${a.qtd ? '' : 'aria-disabled="true"'}><summary><strong>${a.qtd}</strong><span>${titulo}</span></summary>
+      ${a.qtd ? `<ul>${a.itens.map((v) => `<li><a href="#/veiculo/${v.id}${href || ''}">${esc(v.descricao)}</a><span class="t2">${esc(v.placa || '')}${k === 'parados' ? ` · ${v.dias} dias` : ''}</span></li>`).join('')}</ul>
+      ${a.qtd > a.itens.length ? `<p class="t2">e mais ${a.qtd - a.itens.length}. <a class="linkbtn" href="#/estoque">Ver estoque</a></p>` : ''}<p class="t2 att-dica">${dica}</p>` : ''}</details>`;
+  };
+  const totalAt = at.sem_foto.qtd + at.fora_site.qtd + at.sem_preco.qtd + at.parados.qtd + (p.vencidas || 0);
 
   view.innerHTML = `
   <div class="ph"><div><p class="eyebrow">M2 SEMINOVOS</p><h1>${saud}, ${esc(state.user.nome.split(' ')[0])}.</h1><p>Resumo da loja em ${esc(mesNome)}.</p></div>
     <div class="acts">${can('estoque') ? `<a class="btn ghost" href="#/estoque/novo">${icon('plus')}Cadastrar veículo</a>` : ''}${can('vendas') ? `<a class="btn" href="#/vendas/nova">${icon('sale')}Nova venda</a>` : ''}</div></div>
 
   <div class="grid g4">
-    <div class="kpi dark"><div class="k">Vendas no mês</div><div class="v">${brl(d.mes.valor)}</div><div class="s">${d.mes.qtd} veículo(s) · ticket ${brl(d.mes.ticket)}</div></div>
-    ${d.mes.lucro != null ? `<div class="kpi"><div class="k">Lucro no mês</div><div class="v ${d.mes.lucro < 0 ? 'neg' : ''}">${brl(d.mes.lucro)}</div><div class="s">Venda – compra – custos – comissão</div></div>` : ''}
+    <div class="kpi dark"><div class="k">Faturamento no mês</div><div class="v">${brl(d.mes.valor)}</div><div class="s">${delta(d.mes.valor, d.anterior.valor, antRot)}</div></div>
+    ${verCusto ? `<div class="kpi"><div class="k">Lucro bruto no mês</div><div class="v ${d.mes.lucro < 0 ? 'neg' : ''}">${brl(d.mes.lucro)}</div><div class="s">${margem != null ? `Margem ${num(margem, 1)}% · ` : ''}${delta(d.mes.lucro, d.anterior.lucro, antRot)}</div></div>` : ''}
+    <div class="kpi"><div class="k">Veículos vendidos no mês</div><div class="v">${d.mes.qtd}</div><div class="s">Ticket médio ${brl(d.mes.ticket)} · ${delta(d.mes.qtd, d.anterior.qtd, antRot)}</div></div>
+    <div class="kpi"><div class="k">Tempo médio para vender</div><div class="v">${d.tempo_vender.vendas ? `${num(d.tempo_vender.dias)} dias` : '–'}</div><div class="s">${d.tempo_vender.vendas ? `Da entrada à venda · ${d.tempo_vender.vendas} venda(s) em 12 meses` : 'Sem vendas nos últimos 12 meses'}</div></div>
+  </div>
+
+  ${can('estoque') ? `<section class="card att" style="margin-top:18px"><div class="card-h"><h2>Pede atenção</h2><span class="muted">${totalAt ? 'O que está atrasando a venda dos carros. Clique para ver quais.' : 'Tudo em ordem no estoque.'}</span></div>
+    <div class="att-grid">
+      ${atItem('sem_foto', 'sem foto', 'Carro sem foto quase não recebe contato. Adicione na aba Fotos.', 'bad', '?tab=fotos')}
+      ${atItem('fora_site', 'disponíveis fora do site', 'Estão prontos para vender, mas não aparecem no site. Marque "Publicar no site".', 'warn')}
+      ${atItem('sem_preco', 'sem preço de venda', 'Sem preço o carro não pode ser anunciado.', 'warn')}
+      ${atItem('parados', 'parados há mais de 60 dias', 'Capital preso. Revise o preço ou o anúncio.', 'bad')}
+      <a class="att-item att-link ${p.vencidas ? 'bad' : p.abertas ? 'info' : 'zero'}" href="#/preparacao"><span class="att-sum"><strong>${p.abertas}</strong><span>etapa(s) de preparação em aberto${p.vencidas ? ` · <b class="neg">${p.vencidas} atrasada(s)</b>` : ''}${p.minhas ? ` · ${p.minhas} sua(s)` : ''}</span></span></a>
+    </div></section>` : ''}
+
+  <div class="grid g4" style="margin-top:18px">
     <div class="kpi"><div class="k">Veículos em estoque</div><div class="v">${d.estoque.qtd}</div><div class="s">${d.estoque.por_categoria.map((c) => `${c.qtd} ${CATEG[c.categoria].toLowerCase()}${c.qtd === 1 ? '' : 's'}`).join(' · ').replace('bike elétricas', 'bikes elétricas')}</div></div>
-    <div class="kpi"><div class="k">Tempo médio no pátio</div><div class="v">${num(d.estoque.tempo_medio)} dias</div><div class="s">${d.parados.length ? `${d.parados.length} veículo(s) acima de 60 dias` : 'Nenhum veículo acima de 60 dias'}</div></div>
-    ${d.estoque.investido != null ? `<div class="kpi"><div class="k">Capital investido em estoque</div><div class="v">${brl(d.estoque.investido)}</div><div class="s">Anunciado: ${brl(d.estoque.anunciado)}</div></div>` : ''}
+    ${d.estoque.investido != null ? `<div class="kpi"><div class="k">Capital investido em estoque</div><div class="v">${brl(d.estoque.investido)}</div><div class="s">Compra + custos · anunciado ${brl(d.estoque.anunciado)}</div></div>` : ''}
+    <div class="kpi"><div class="k">Tempo médio no pátio</div><div class="v">${num(d.estoque.tempo_medio)} dias</div><div class="s">${d.parados.length ? `${at.parados.qtd} veículo(s) acima de 60 dias` : 'Nenhum veículo acima de 60 dias'}</div></div>
     ${f ? `<div class="kpi"><div class="k">Saldo em caixa e bancos</div><div class="v ${f.saldo < 0 ? 'neg' : ''}">${brl(f.saldo)}</div><div class="s">${f.vencidos ? `<a class="linkbtn" href="#/lancamentos?status=vencido">${f.vencidos} lançamento(s) vencido(s)</a>` : 'Nenhum lançamento vencido'}</div></div>
     <div class="kpi"><div class="k">A receber em 7 dias</div><div class="v">${brl(f.receber7)}</div><div class="s">Inclui vencidos</div></div>
     <div class="kpi"><div class="k">A pagar em 7 dias</div><div class="v">${brl(f.pagar7)}</div><div class="s">Inclui vencidos</div></div>` : ''}
@@ -30,23 +67,38 @@ export async function render(view) {
   ${can('financeiro') ? '<section class="card cg" id="cg" style="margin-top:18px"></section>' : ''}
 
   <div class="grid g-main" style="margin-top:18px">
-    <section class="card"><div class="card-h"><h2>Faturamento dos últimos 6 meses</h2></div>
-      ${barChart(d.meses.map((m) => ({ label: MESES[Number(m.mes.slice(5)) - 1], v: m.valor, tip: `${MESES[Number(m.mes.slice(5)) - 1]}/${m.mes.slice(2, 4)}: ${brl(m.valor)} · ${m.qtd} venda(s)${m.lucro != null ? ' · lucro ' + brl(m.lucro) : ''}` })))}
+    <section class="card"><div class="card-h"><h2>Faturamento dos últimos 12 meses</h2></div>
+      ${barChart(d.meses.map((m) => ({ label: MESES[Number(m.mes.slice(5)) - 1], v: m.valor, tip: `${MES_CURTO(m.mes)}: ${brl(m.valor)} · ${m.qtd} venda(s)${m.lucro != null ? ' · lucro ' + brl(m.lucro) : ''}` })))}
       <details style="margin-top:14px"><summary class="muted" style="cursor:pointer;font-size:13px">Ver em tabela</summary>
-        <table class="tbl" style="margin-top:10px"><thead><tr><th>Mês</th><th class="num">Vendas</th><th class="num">Faturamento</th>${d.meses[0].lucro != null ? '<th class="num">Lucro</th>' : ''}</tr></thead>
+        <table class="tbl" style="margin-top:10px"><thead><tr><th>Mês</th><th class="num">Vendas</th><th class="num">Faturamento</th>${verCusto ? '<th class="num">Lucro bruto</th>' : ''}</tr></thead>
         <tbody>${d.meses.map((m) => `<tr><td>${MESES[Number(m.mes.slice(5)) - 1]}/${m.mes.slice(0, 4)}</td><td class="num">${m.qtd}</td><td class="num">${brl(m.valor)}</td>${m.lucro != null ? `<td class="num">${brl(m.lucro)}</td>` : ''}</tr>`).join('')}</tbody></table></details>
     </section>
-    <section class="card"><h2>Tempo no pátio</h2>
-      ${d.estoque.faixas.map((x) => `<div style="margin-bottom:14px"><div class="kv" style="border:0;padding:0 0 6px"><span>${esc(x.nome)}</span><strong>${x.qtd}</strong></div><div class="meter"><i style="width:${(x.qtd / totalFaixas) * 100}%"></i></div></div>`).join('')}
-      <p class="small" style="margin:6px 0 0">Veículos parados há muito tempo prendem capital. Revise preço ou anúncio acima de 60 dias.</p>
+    <section class="card"><h2>Idade do estoque</h2>
+      <div class="stack" role="img" aria-label="${esc(d.estoque.faixas.map((x) => `${x.nome}: ${x.qtd}`).join('; '))}">${d.estoque.faixas.map((x, i) => (verCusto ? x.investido : x.qtd) ? `<i class="${FAIXA_COR[i]}" style="width:${((verCusto ? x.investido : x.qtd) / (verCusto ? totFaixaInv : totFaixaQtd)) * 100}%" data-tip="${esc(x.nome)}: ${x.qtd} veículo(s)${verCusto ? ' · ' + brl(x.investido) : ''}"></i>` : '').join('')}</div>
+      <table class="tbl faixas" style="margin-top:12px"><thead><tr><th>Tempo no pátio</th><th class="num">Veículos</th>${verCusto ? '<th class="num">Capital</th>' : ''}</tr></thead><tbody>
+      ${d.estoque.faixas.map((x, i) => `<tr><td><span class="dot ${FAIXA_COR[i]}"></span>${esc(x.nome)}</td><td class="num">${x.qtd}</td>${verCusto ? `<td class="num">${brl(x.investido)}</td>` : ''}</tr>`).join('')}</tbody></table>
+      <p class="small" style="margin:10px 0 0">${verCusto ? 'A barra mostra onde está o dinheiro: quanto mais à direita, mais capital parado em carro que não girou.' : 'Veículos parados há muito tempo prendem capital. Revise preço ou anúncio acima de 60 dias.'}</p>
     </section>
   </div>
 
   <div class="grid g2" style="margin-top:18px">
-    <section class="card"><div class="card-h"><h2>Parados há mais de 60 dias</h2><a class="linkbtn" href="#/estoque">Estoque</a></div>
-      ${d.parados.length ? `<div class="tbl-wrap"><table class="tbl"><thead><tr><th>Veículo</th><th class="num">Dias</th><th class="num">Preço</th><th class="num">FIPE</th></tr></thead><tbody>
-      ${d.parados.map((p) => `<tr class="click" onclick="location.hash='#/veiculo/${p.id}'"><td><div class="t1">${esc(p.descricao)}</div><div class="t2">${esc(p.placa || '')}</div></td><td class="num"><span class="pill ${p.dias > 90 ? 'bad' : 'warn'}">${p.dias}</span></td><td class="num">${brl(p.preco)}</td><td class="num">${brl(p.fipe)}</td></tr>`).join('')}
-      </tbody></table></div>` : '<div class="empty">Nenhum veículo parado há mais de 60 dias.</div>'}
+    <section class="card"><div class="card-h"><h2>Há mais tempo no pátio</h2><a class="linkbtn" href="#/estoque">Estoque</a></div>
+      ${d.antigos.length ? `<div class="tbl-wrap"><table class="tbl"><thead><tr><th>Veículo</th><th class="num">Dias</th>${verCusto ? '<th class="num">Investido</th>' : ''}<th class="num">Preço</th></tr></thead><tbody>
+      ${d.antigos.map((v) => `<tr class="click" onclick="location.hash='#/veiculo/${v.id}'"><td><div class="t1">${esc(v.descricao)}</div><div class="t2">${esc(v.placa || '')}</div></td><td class="num"><span class="pill ${v.dias > 90 ? 'bad' : v.dias > 60 ? 'warn' : ''}">${v.dias}</span></td>${verCusto ? `<td class="num">${brl(v.investido)}</td>` : ''}<td class="num">${v.preco ? brl(v.preco) : '<span class="muted">sem preço</span>'}</td></tr>`).join('')}
+      </tbody></table></div>` : '<div class="empty">Nenhum veículo em estoque.</div>'}
+    </section>
+    <section class="card"><div class="card-h"><h2>Vendedores no mês</h2>${can('relatorios') ? '<a class="linkbtn" href="#/relatorios">Relatórios</a>' : ''}</div>
+      ${d.ranking.length ? `<div class="tbl-wrap"><table class="tbl"><thead><tr><th>#</th><th>Vendedor</th><th class="num">Vendas</th><th class="num">Faturamento</th>${verCusto ? '<th class="num">Lucro bruto</th>' : ''}</tr></thead><tbody>
+      ${d.ranking.map((g, i) => `<tr><td><span class="rank r${i + 1}">${i + 1}</span></td><td>${esc(g.nome)}</td><td class="num">${g.qtd}</td><td class="num">${brl(g.valor)}</td>${verCusto ? `<td class="num">${brl(g.lucro)}</td>` : ''}</tr>`).join('')}
+      </tbody></table></div>` : '<div class="empty">Nenhuma venda com vendedor neste mês.</div>'}
+    </section>
+  </div>
+
+  <div class="grid g2" style="margin-top:18px">
+    <section class="card"><div class="card-h"><h2>${verCusto ? 'Modelos que mais dão lucro' : 'Modelos que mais vendem'}</h2><span class="muted">últimos 12 meses</span></div>
+      ${d.modelos.length ? `<div class="tbl-wrap"><table class="tbl"><thead><tr><th>Modelo</th><th class="num">Vendidos</th>${verCusto ? '<th class="num">Lucro total</th><th class="num">Lucro médio</th>' : '<th class="num">Faturamento</th>'}<th class="num">Dias p/ vender</th></tr></thead><tbody>
+      ${d.modelos.map((m) => `<tr><td>${esc(m.modelo)}</td><td class="num">${m.qtd}</td>${verCusto ? `<td class="num ${m.lucro < 0 ? 'neg' : ''}">${brl(m.lucro)}</td><td class="num">${brl(m.lucro_medio)}</td>` : `<td class="num">${brl(m.valor)}</td>`}<td class="num">${m.dias}</td></tr>`).join('')}
+      </tbody></table></div>` : '<div class="empty">Nenhuma venda nos últimos 12 meses.</div>'}
     </section>
     <section class="card"><div class="card-h"><h2>Últimas vendas do mês</h2>${can('vendas') ? '<a class="linkbtn" href="#/vendas">Vendas</a>' : ''}</div>
       ${d.ultimas.length ? `<div class="tbl-wrap"><table class="tbl"><thead><tr><th>Data</th><th>Veículo</th><th>Cliente</th><th class="num">Valor</th></tr></thead><tbody>
