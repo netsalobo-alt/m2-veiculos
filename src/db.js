@@ -340,6 +340,15 @@ if (!db.prepare("SELECT 1 FROM settings WHERE key='modelos_entrada_v1'").get()) 
   })();
 }
 
+// contratos de venda já salvos ganham a cláusula do veículo dado na troca, logo após a lista de pagamentos
+if (!db.prepare("SELECT 1 FROM settings WHERE key='modelo_venda_troca_v1'").get()) {
+  db.transaction(() => {
+    const r = db.prepare(`UPDATE modelos SET conteudo=REPLACE(conteudo,'{{venda.pagamentos}}','{{venda.pagamentos}}' || char(10) || char(10) || '{{venda.troca}}')
+      WHERE tipo='contrato_venda' AND conteudo LIKE '%{{venda.pagamentos}}%' AND conteudo NOT LIKE '%{{venda.troca}}%'`).run();
+    db.prepare("INSERT INTO settings(key,value) VALUES ('modelo_venda_troca_v1',?)").run(`${new Date().toISOString()} · ${r.changes} modelo(s)`);
+  })();
+}
+
 // conta padrão de todos os lançamentos automáticos e dos formulários: a primeira conta bancária ativa (ou a primeira ativa)
 function contaPadrao() {
   const r = db.prepare("SELECT id FROM contas WHERE ativo=1 AND tipo='banco' ORDER BY id LIMIT 1").get() || db.prepare('SELECT id FROM contas WHERE ativo=1 ORDER BY id LIMIT 1').get();
