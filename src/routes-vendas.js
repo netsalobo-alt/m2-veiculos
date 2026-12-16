@@ -132,6 +132,10 @@ module.exports = function (api, can) {
         const lid = pg.forma === 'troca' ? null : insL.run('entrada', descLanc(label, pg), 'Venda de veículos', Number(pg.valor), venc, pago ? venc : null, pago ? 'pago' : 'pendente', conta && conta.id, pg.forma, v.id, vid, b.cliente_id, req.user.id).lastInsertRowid;
         insP.run(vid, pg.forma, Number(pg.valor), venc, pago, pg.descricao || null, lid);
       }
+      // consignado/intermediação: o valor combinado com o dono vira conta a pagar (repasse), ligada à venda
+      if (['consignado', 'intermediacao'].includes(v.origem) && v.valor_compra > 0) {
+        insL.run('saida', `Repasse ao dono – ${label}`, 'Repasse a consignante', Number(v.valor_compra), data, null, 'pendente', conta && conta.id, null, v.id, vid, v.fornecedor_id || null, req.user.id);
+      }
       if (Number(b.comissao_valor) > 0) {
         const vend = db.prepare('SELECT nome FROM users WHERE id=?').get(b.vendedor_id || req.user.id);
         insL.run('saida', `Comissão ${vend ? vend.nome : ''} – venda ${label}`, 'Comissões', Number(b.comissao_valor), data, null, 'pendente', conta && conta.id, null, v.id, vid, null, req.user.id);

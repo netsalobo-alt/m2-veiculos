@@ -7,7 +7,7 @@ const { today, diasEntre, descVeiculo } = require('./util');
 const { bad, pick } = require('./routes-cadastros');
 
 const VEIC_FIELDS = ['categoria', 'marca', 'modelo', 'versao', 'ano_fab', 'ano_mod', 'placa', 'renavam', 'chassi', 'cor', 'km', 'combustivel', 'cambio', 'portas', 'motor', 'autonomia', 'bateria', 'opcionais', 'descricao', 'data_entrada', 'fornecedor_id', 'origem', 'valor_compra', 'compra_pago', 'forma_pagamento_compra', 'preco_venda', 'preco_minimo', 'status', 'publicado', 'destaque', 'condicao', 'esconde_preco', 'carroceria', 'caracteristicas', 'numero_motor', 'envelope', 'video_url', 'obs_internas', 'nfe_chave', 'proprietario_id', 'consultor_id', 'condutor_entrada', 'crv_tipo', 'crv_numero', 'crv_codigo', 'consignado_ate'];
-const COST_SENSITIVE = ['crv_codigo', 'valor_compra', 'compra_pago', 'forma_pagamento_compra', 'preco_minimo', 'custos_total', 'custo_total', 'margem', 'margem_pct', 'fornecedor_id', 'fornecedor_nome', 'fornecedor_doc', 'fornecedor_tel', 'custos', 'lucro'];
+const COST_SENSITIVE = ['crv_codigo', 'capital', 'valor_compra', 'compra_pago', 'forma_pagamento_compra', 'preco_minimo', 'custos_total', 'custo_total', 'margem', 'margem_pct', 'fornecedor_id', 'fornecedor_nome', 'fornecedor_doc', 'fornecedor_tel', 'custos', 'lucro'];
 
 const upload = multer({
   storage: multer.diskStorage({
@@ -27,6 +27,8 @@ function enrich(v) {
     ...v,
     custos_total: custos,
     custo_total,
+    // dinheiro da loja parado no carro: no consignado e na intermediação o valor é do dono, só os custos são da loja
+    capital: (['consignado', 'intermediacao'].includes(v.origem) ? 0 : (v.valor_compra || 0)) + custos,
     dias_patio: diasEntre(v.data_entrada, v.status === 'vendido' ? v.data_venda : today()),
     margem: preco ? preco - custo_total : null,
     margem_pct: preco && custo_total ? ((preco - custo_total) / custo_total) * 100 : null,
@@ -101,6 +103,7 @@ module.exports = function (api, can) {
     if (req.query.status === 'estoque') where.push("v.status NOT IN ('vendido','devolvido')");
     else if (req.query.status) { where.push('v.status=?'); params.push(req.query.status); }
     if (req.query.categoria) { where.push('v.categoria=?'); params.push(req.query.categoria); }
+    if (['compra', 'consignado', 'intermediacao', 'troca'].includes(req.query.origem)) { where.push("IFNULL(v.origem,'compra')=?"); params.push(req.query.origem); }
     if (req.query.q) {
       where.push("(v.marca||' '||v.modelo||' '||IFNULL(v.versao,'')||' '||IFNULL(v.placa,'')||' '||IFNULL(v.chassi,'')) LIKE ?");
       params.push(`%${req.query.q}%`);

@@ -132,7 +132,7 @@ export async function nova(view, { params }) {
     const box = f.querySelector('#resumo');
     const vi = f.querySelector('#vinfo');
     if (!v) { box.innerHTML = '<h2>Resumo</h2><p class="muted">Selecione o veículo.</p>'; vi.innerHTML = ''; return; }
-    vi.innerHTML = `<p class="muted" style="margin:8px 0 0">${statusVeic(v.status)} · ${v.dias_patio} dias no pátio · anunciado ${brl(v.preco_venda)}${v.preco_minimo ? ' · mínimo ' + brl(v.preco_minimo) : ''}${v.fipe_valor ? ' · FIPE ' + brl(v.fipe_valor) : ''}</p>`;
+    vi.innerHTML = `<p class="muted" style="margin:8px 0 0">${statusVeic(v.status)} · ${v.dias_patio} dias no pátio · anunciado ${brl(v.preco_venda)}${v.preco_minimo ? ' · mínimo ' + brl(v.preco_minimo) : ''}${v.fipe_valor ? ' · FIPE ' + brl(v.fipe_valor) : ''}</p>${['consignado', 'intermediacao'].includes(v.origem) ? `<div class="alert" style="margin:10px 0 0"><strong>Veículo ${v.origem === 'consignado' ? 'consignado' : 'em intermediação'}</strong>: não é da loja.${v.valor_compra != null ? ` Ao salvar a venda, o sistema cria a conta a pagar <strong>Repasse ao dono</strong> de ${brl(v.valor_compra)}.` : ' Ao salvar a venda, o sistema cria a conta a pagar do repasse ao dono.'}</div>` : ''}`;
     const valor = parseMoney(valorEl.value);
     const com = parseMoney(f.querySelector('[name=comissao_valor]').value);
     const custo = v.custo_total;
