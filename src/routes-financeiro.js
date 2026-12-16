@@ -6,7 +6,7 @@ const { relatorioPDF } = require('./pdf');
 
 const CATS = {
   entrada: ['Venda de veículos', 'Retorno de financiamento', 'Serviços / despachante', 'Aporte de sócios', 'Adiantamento de sócios', 'Empréstimos', 'Outras receitas'],
-  saida: ['Compra de veículos', 'Custos de veículos', 'Comissões', 'Repasse a sócios', 'Restituição a sócios', 'Aluguel', 'Salários e encargos', 'Pró-labore', 'Impostos e taxas', 'Marketing e anúncios', 'Água, luz e internet', 'Despachante / documentação', 'Tarifas bancárias', 'Manutenção da loja', 'Outras despesas'],
+  saida: ['Compra de veículos', 'Repasse a consignante', 'Custos de veículos', 'Comissões', 'Repasse a sócios', 'Restituição a sócios', 'Aluguel', 'Salários e encargos', 'Pró-labore', 'Impostos e taxas', 'Marketing e anúncios', 'Água, luz e internet', 'Despachante / documentação', 'Tarifas bancárias', 'Manutenção da loja', 'Outras despesas'],
 };
 const firstOfMonth = () => today().slice(0, 8) + '01';
 const pct = (a, b) => (b ? `${((a / b) * 100).toFixed(1).replace('.', ',')}%` : '–');
@@ -43,7 +43,7 @@ function relFinanceiro(de, ate) {
   // DRE por competência (vendas do período)
   const vendas = relVendas(de, ate);
   const despesas = db.prepare(`SELECT categoria, SUM(valor) total FROM lancamentos WHERE tipo='saida' AND status!='cancelado' AND vencimento BETWEEN ? AND ?
-    AND categoria NOT IN ('Compra de veículos','Custos de veículos','Comissões','Repasse a sócios','Restituição a sócios') GROUP BY categoria ORDER BY total DESC`).all(de, ate);
+    AND categoria NOT IN ('Compra de veículos','Repasse a consignante','Custos de veículos','Comissões','Repasse a sócios','Restituição a sócios') GROUP BY categoria ORDER BY total DESC`).all(de, ate);
   const outrasRec = db.prepare(`SELECT categoria, SUM(valor) total FROM lancamentos WHERE tipo='entrada' AND status!='cancelado' AND vencimento BETWEEN ? AND ?
     AND categoria NOT IN ('Venda de veículos','Aporte de sócios','Adiantamento de sócios') GROUP BY categoria ORDER BY total DESC`).all(de, ate);
   const despTotal = sum(despesas), outrasTotal = sum(outrasRec);
@@ -94,7 +94,7 @@ const GRUPOS_DESPESA = [
   ['financeiras', 'Despesas financeiras', ['Tarifas bancárias']],
   ['administrativas', 'Administrativas e outras', ['Despachante / documentação', 'Outras despesas']],
 ];
-const FORA_DESPESA = ['Compra de veículos', 'Custos de veículos', 'Comissões', 'Repasse a sócios', 'Restituição a sócios'];
+const FORA_DESPESA = ['Compra de veículos', 'Repasse a consignante', 'Custos de veículos', 'Comissões', 'Repasse a sócios', 'Restituição a sócios'];
 const FORA_RECEITA = ['Venda de veículos', 'Aporte de sócios', 'Adiantamento de sócios', 'Empréstimos'];
 function relDreGerencial(ano) {
   const meses = Array.from({ length: 12 }, (_, i) => `${ano}-${String(i + 1).padStart(2, '0')}`);
@@ -164,9 +164,9 @@ function relEstoque() {
   const rows = db.prepare("SELECT * FROM veiculos WHERE status NOT IN ('vendido','devolvido') ORDER BY data_entrada").all().map(enrich);
   const faixas = [['0–30 dias', 0, 30], ['31–60 dias', 31, 60], ['61–90 dias', 61, 90], ['Mais de 90 dias', 91, 1e9]].map(([nome, a, b]) => {
     const l = rows.filter((r) => r.dias_patio >= a && r.dias_patio <= b);
-    return { nome, qtd: l.length, investido: l.reduce((x, r) => x + r.custo_total, 0) };
+    return { nome, qtd: l.length, investido: l.reduce((x, r) => x + r.capital, 0) };
   });
-  const tot = rows.reduce((a, r) => ({ investido: a.investido + r.custo_total, anunciado: a.anunciado + (r.preco_venda || 0), fipe: a.fipe + (r.fipe_valor || 0), dias: a.dias + r.dias_patio }), { investido: 0, anunciado: 0, fipe: 0, dias: 0 });
+  const tot = rows.reduce((a, r) => ({ investido: a.investido + r.capital, anunciado: a.anunciado + (r.preco_venda || 0), fipe: a.fipe + (r.fipe_valor || 0), dias: a.dias + r.dias_patio }), { investido: 0, anunciado: 0, fipe: 0, dias: 0 });
   return { linhas: rows, faixas, total: tot, qtd: rows.length, tempo_medio: rows.length ? tot.dias / rows.length : 0 };
 }
 
@@ -357,7 +357,7 @@ module.exports = function (api, can) {
     }, {})).map((x) => ({ modelo: x.modelo, qtd: x.qtd, valor: x.valor, lucro: verCusto ? x.lucro : null, lucro_medio: verCusto ? x.lucro / x.qtd : null, dias: Math.round(x.dias / x.qtd) }))
       .sort((a, b) => (verCusto ? b.lucro - a.lucro : b.qtd - a.qtd || b.valor - a.valor)).slice(0, 6);
     const porCat = ['carro', 'moto', 'bike'].map((c) => ({ categoria: c, qtd: est.linhas.filter((v) => v.categoria === c).length }));
-    const curto = (v) => ({ id: v.id, descricao: descVeiculo(v), placa: v.placa, dias: v.dias_patio, preco: v.preco_venda, fipe: v.fipe_valor, investido: verCusto ? v.custo_total : null, status: v.status });
+    const curto = (v) => ({ id: v.id, descricao: descVeiculo(v), placa: v.placa, dias: v.dias_patio, preco: v.preco_venda, fipe: v.fipe_valor, investido: verCusto ? v.capital : null, origem: v.origem, status: v.status });
     const parados = est.linhas.filter((v) => v.dias_patio > 60).sort((a, b) => b.dias_patio - a.dias_patio).slice(0, 8).map(curto);
     const antigos = [...est.linhas].sort((a, b) => b.dias_patio - a.dias_patio).slice(0, 5).map(curto);
     // pede atenção: o que impede o carro de vender
@@ -511,7 +511,7 @@ module.exports = function (api, can) {
         { titulo: 'Tempo no pátio', colunas: [{ label: 'Faixa', w: 3 }, { label: 'Veículos', w: 1, align: 'right' }, { label: 'Capital investido', w: 2, align: 'right' }], linhas: r.faixas.map((f) => [f.nome, f.qtd, brl(f.investido)]) },
         { titulo: 'Veículos', colunas: [{ label: 'Veículo', w: 2.4 }, { label: 'Ano', w: 0.7 }, { label: 'Placa', w: 0.8 }, { label: 'Status', w: 1 }, { label: 'Dias', w: 0.5, align: 'right' }, { label: 'Custo total', w: 1.1, align: 'right' }, { label: 'Anunciado', w: 1.1, align: 'right' }, { label: 'FIPE', w: 1.1, align: 'right' }, { label: '% FIPE', w: 0.7, align: 'right' }, { label: 'Margem', w: 1.1, align: 'right' }],
           linhas: r.linhas.map((v) => [descVeiculo(v), `${v.ano_fab || ''}/${v.ano_mod || ''}`, v.placa || '', ST[v.status], v.dias_patio, brl(v.custo_total), brl(v.preco_venda), v.fipe_valor ? brl(v.fipe_valor) : '–', v.fipe_pct ? v.fipe_pct.toFixed(0) + '%' : '–', v.margem != null ? brl(v.margem) : '–']),
-          total: ['Total', '', '', '', '', brl(r.total.investido), brl(r.total.anunciado), brl(r.total.fipe), '', brl(r.total.anunciado - r.total.investido)] },
+          total: ['Total', '', '', '', '', brl(r.total.investido), brl(r.total.anunciado), brl(r.total.fipe), '', brl(r.linhas.reduce((a, v) => a + (v.margem || 0), 0))] },
       ],
     });
     res.json(r);

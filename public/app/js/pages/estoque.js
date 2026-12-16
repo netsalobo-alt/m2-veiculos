@@ -8,7 +8,11 @@ const COMBUST = ['Flex', 'Gasolina', 'Etanol', 'Diesel', 'Híbrido', 'Elétrico'
 const CAMBIO = ['Manual', 'Automático', 'CVT', 'Automatizado', 'Não se aplica'];
 const CUSTO_CATS = ['Mecânica', 'Funilaria e pintura', 'Pneus', 'Elétrica', 'Estética / higienização', 'Documentação / despachante', 'Vistoria / laudo', 'IPVA / licenciamento', 'Multas', 'Transporte / guincho', 'Comissão de compra', 'Anúncios', 'Peças', 'Bateria (bike)', 'Outros'];
 
-const listState = { status: 'estoque', categoria: '', q: '' };
+const listState = { status: 'estoque', categoria: '', origem: '', q: '' };
+// como o veículo entrou na loja: aparece na lista, na ficha e nos filtros
+const OPER = { compra: ['Compra', ''], consignado: ['Consignado', 'warn'], intermediacao: ['Intermediação', 'warn'], troca: ['Troca', 'info'] };
+const opPill = (o) => pill(...(OPER[o || 'compra'] || [o, '']));
+const deTerceiro = (v) => ['consignado', 'intermediacao'].includes(v.origem);
 
 // ------------------------------------------------------------------ lista
 export async function list(view, { params = {} } = {}) {
@@ -18,27 +22,30 @@ export async function list(view, { params = {} } = {}) {
     <div class="acts">${can('estoque') ? `<button class="btn ghost" id="fipe-all">${icon('refresh')}Atualizar FIPE do estoque</button>` : ''}<a class="btn" href="#/estoque/novo">${icon('plus')}Cadastrar veículo</a></div></div>
     <div class="filters">
       <input type="search" id="f-q" placeholder="Buscar por marca, modelo, placa ou chassi" value="${esc(listState.q)}" aria-label="Buscar">
+      <select id="f-op" aria-label="Tipo de entrada"><option value="">Compra e consignado</option>${Object.entries(OPER).map(([k, [l]]) => `<option value="${k}" ${listState.origem === k ? 'selected' : ''}>${k === 'compra' ? 'Só compras' : k === 'troca' ? 'Só trocas' : l === 'Consignado' ? 'Só consignados' : 'Só intermediação'}</option>`).join('')}</select>
       <select id="f-cat" aria-label="Categoria"><option value="">Todas as categorias</option>${Object.entries(CATEG).map(([k, v]) => `<option value="${k}" ${listState.categoria === k ? 'selected' : ''}>${v}</option>`).join('')}</select>
       <div class="seg" role="group" aria-label="Situação">${[['estoque', 'Em estoque'], ['disponivel', 'Disponíveis'], ['preparacao', 'Em preparação'], ['reservado', 'Reservados'], ['vendido', 'Vendidos'], ['devolvido', 'Devolvidos'], ['', 'Todos']].map(([k, l]) => `<button type="button" data-st="${k}" aria-pressed="${listState.status === k}">${l}</button>`).join('')}</div>
     </div>
     <div id="kpis" class="grid g4" style="margin-bottom:16px"></div>
     <div id="lst"></div>`;
   const load = async () => {
-    const qs = new URLSearchParams({ status: listState.status, categoria: listState.categoria, q: listState.q });
+    const qs = new URLSearchParams({ status: listState.status, categoria: listState.categoria, origem: listState.origem, q: listState.q });
     const rows = await get('/veiculos?' + qs);
     const custo = can('custos');
-    const tot = rows.reduce((a, v) => ({ inv: a.inv + (v.custo_total || 0), an: a.an + (v.preco_venda || 0), fipe: a.fipe + (v.fipe_valor || 0), dias: a.dias + v.dias_patio }), { inv: 0, an: 0, fipe: 0, dias: 0 });
+    const terc = rows.filter(deTerceiro);
+    const tot = rows.reduce((a, v) => ({ inv: a.inv + (v.capital || 0), an: a.an + (v.preco_venda || 0), fipe: a.fipe + (v.fipe_valor || 0), dias: a.dias + v.dias_patio }), { inv: 0, an: 0, fipe: 0, dias: 0 });
     view.querySelector('#kpis').innerHTML = `
       <div class="kpi"><div class="k">Veículos listados</div><div class="v">${rows.length}</div></div>
-      ${custo ? `<div class="kpi"><div class="k">Custo total (compra + custos)</div><div class="v">${brl(tot.inv)}</div></div>` : ''}
+      ${custo ? `<div class="kpi"><div class="k">Capital da loja (compras + custos)</div><div class="v">${brl(tot.inv)}</div>${terc.length ? `<div class="s">${terc.length} consignado(s) fora da conta · ${brl(terc.reduce((a, v) => a + (v.valor_compra || 0), 0))} a repassar aos donos quando vender</div>` : ''}</div>` : ''}
       <div class="kpi"><div class="k">Valor anunciado</div><div class="v">${brl(tot.an)}</div></div>
       <div class="kpi"><div class="k">Tempo médio no pátio</div><div class="v">${rows.length ? num(tot.dias / rows.length) : 0} dias</div></div>`;
     const cols = [
       { label: '', html: (v) => `<span class="thumb-s ${v.foto ? '' : 'noimg'}" style="${v.foto ? `background-image:url('${fotoUrl(v.foto)}')` : ''}"></span>` },
       { label: 'Veículo', html: (v) => `<div class="t1">${esc(vdesc(v))}</div><div class="t2">${CATEG[v.categoria]} · ${v.ano_fab || '–'}/${v.ano_mod || '–'}${v.cor ? ' · ' + esc(v.cor) : ''} · ${esc(v.placa || (v.chassi && v.categoria === 'bike' ? 'série ' + v.chassi : 'sem placa'))}${v.km != null ? ' · ' + num(v.km) + ' km' : ''}</div>` },
+      { label: 'Entrada', html: (v) => opPill(v.origem) },
       { label: 'Situação', html: (v) => statusVeic(v.status) + (v.publicado ? ' <span class="pill info" title="Publicado no site">Site</span>' : '') },
       { label: 'Pátio', num: true, html: (v) => `<span class="pill ${v.status === 'vendido' ? '' : v.dias_patio > 90 ? 'bad' : v.dias_patio > 60 ? 'warn' : ''}">${v.dias_patio} d</span>` },
-      ...(custo ? [{ label: 'Compra', num: true, html: (v) => brl(v.valor_compra) }, { label: 'Custos', num: true, html: (v) => brl(v.custos_total) }] : []),
+      ...(custo ? [{ label: 'Compra / dono', num: true, html: (v) => `${brl(v.valor_compra)}${deTerceiro(v) ? '<div class="t2">a repassar</div>' : ''}` }, { label: 'Custos', num: true, html: (v) => brl(v.custos_total) }] : []),
       { label: 'FIPE', num: true, html: (v) => (v.fipe_valor ? `${brl(v.fipe_valor)}<div class="t2">${v.fipe_pct ? 'preço ' + pct(v.fipe_pct) : ''}</div>` : '<span class="muted">–</span>') },
       { label: 'Preço', num: true, html: (v) => `<strong>${brl(v.preco_venda)}</strong>` },
       ...(custo ? [{ label: 'Margem', num: true, html: (v) => (v.margem == null ? '–' : `<span class="${v.margem < 0 ? 'neg' : ''}">${brl(v.margem)}</span><div class="t2">${pct(v.margem_pct)}</div>`) }] : []),
@@ -49,6 +56,7 @@ export async function list(view, { params = {} } = {}) {
   let t;
   view.querySelector('#f-q').oninput = (e) => { clearTimeout(t); t = setTimeout(() => { listState.q = e.target.value; load().catch(fail); }, 250); };
   view.querySelector('#f-cat').onchange = (e) => { listState.categoria = e.target.value; load().catch(fail); };
+  view.querySelector('#f-op').onchange = (e) => { listState.origem = e.target.value; load().catch(fail); };
   view.querySelectorAll('[data-st]').forEach((b) => (b.onclick = () => {
     listState.status = b.dataset.st;
     view.querySelectorAll('[data-st]').forEach((x) => x.setAttribute('aria-pressed', x === b));
@@ -396,7 +404,7 @@ export async function detail(view, { id, params }) {
   view.innerHTML = `<div class="ph"><div class="vhead">
       <div class="ph-img ${capa ? '' : 'noimg'}" style="${capa ? `background-image:url('${fotoUrl(capa.arquivo)}')` : ''}"></div>
       <div><p class="eyebrow">${esc(CATEG[v.categoria].toUpperCase())} · ${v.ano_fab || '–'}/${v.ano_mod || '–'}</p><h1>${esc(vdesc(v))}</h1>
-      <p>${statusVeic(v.status)} ${v.publicado ? pill('No site', 'info') : ''} ${v.origem === 'consignado' ? pill('Consignado', 'warn') : v.origem === 'intermediacao' ? pill('Intermediação', 'warn') : ''}${v.cor ? ' · ' + esc(v.cor) : ''} · ${esc(v.placa || 'sem placa')} · ${v.dias_patio} dias no pátio${v.status === 'vendido' ? ' (até a venda)' : ''}</p></div></div>
+      <p>${statusVeic(v.status)} ${v.publicado ? pill('No site', 'info') : ''} ${opPill(v.origem)}${v.cor ? ' · ' + esc(v.cor) : ''} · ${esc(v.placa || 'sem placa')} · ${v.dias_patio} dias no pátio${v.status === 'vendido' ? ' (até a venda)' : ''}</p></div></div>
     <div class="acts">
       <button class="btn ghost" id="b-edit">Editar dados</button>
       <button class="btn ghost" id="b-dup" title="Criar outro anúncio igual, mudando só cor, chassi ou placa">Duplicar</button>
@@ -665,7 +673,8 @@ function tabResumo(el, v, reload) {
       <div class="card"><h2>Valores</h2>
         ${custo ? `<div class="kv"><span>${esc((ORIGEM_INFO[v.origem] || ORIGEM_INFO.compra)[1])}</span><strong>${brl(v.valor_compra)}</strong></div>
         <div class="kv"><span>Custos de preparação</span><strong>${brl(v.custos_total)}</strong></div>
-        <div class="kv total"><span>Custo total</span><strong>${brl(v.custo_total)}</strong></div>` : ''}
+        <div class="kv total"><span>Custo total</span><strong>${brl(v.custo_total)}</strong></div>
+        ${deTerceiro(v) ? `<div class="kv"><span>Capital da loja</span><strong>${brl(v.capital)}</strong></div><p class="t2" style="margin:4px 0 0">O valor do dono não entra no capital da loja: vira conta a pagar (repasse) quando o carro for vendido.</p>` : ''}` : ''}
         <div class="kv"><span>Preço anunciado</span><strong class="gold">${brl(v.preco_venda)}</strong></div>
         ${custo && v.preco_minimo ? `<div class="kv"><span>Preço mínimo</span><strong>${brl(v.preco_minimo)}</strong></div>` : ''}
         ${custo ? `<div class="kv"><span>Margem prevista</span><strong class="${v.margem < 0 ? 'neg' : ''}">${brl(v.margem)} · ${pct(v.margem_pct)}</strong></div>` : ''}
