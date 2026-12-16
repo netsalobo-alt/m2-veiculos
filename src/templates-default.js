@@ -15,6 +15,8 @@ O preço certo e ajustado para a presente venda é de **{{venda.valor}} ({{venda
 
 {{venda.pagamentos}}
 
+{{venda.troca}}
+
 ## CLÁUSULA 3ª – DA ENTREGA E DA TRANSFERÊNCIA
 
 O veículo é entregue nesta data, no estado em que se encontra, tendo o(a) COMPRADOR(A) o examinado e o aceito. A partir da entrega, o(a) COMPRADOR(A) assume total responsabilidade civil e criminal pelo uso do veículo, bem como por multas, tributos e encargos posteriores a esta data. O(A) COMPRADOR(A) se obriga a efetuar a transferência de propriedade junto ao DETRAN no prazo legal de 30 (trinta) dias.

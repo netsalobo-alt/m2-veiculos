@@ -126,11 +126,27 @@ function buildContext({ venda_id, veiculo_id, pessoa_id } = {}) {
     ctx.compra = { valor: brl(veiculo.valor_compra), valor_extenso: valorExtenso(veiculo.valor_compra), data: dataBR(veiculo.data_entrada), forma: [FORMAS[veiculo.forma_pagamento_compra] || veiculo.forma_pagamento_compra, veiculo.compra_pago ? 'quitado' : ''].filter(Boolean).join(', ') || null };
     ctx.veiculo.consignado_ate = veiculo.consignado_ate ? dataBR(veiculo.consignado_ate) : '';
   } else ctx.veiculo = {};
+  // veículo recebido como parte do pagamento (troca): dados completos para o contrato e o recibo
+  const tv = venda && venda.veiculo_troca_id ? db.prepare('SELECT * FROM veiculos WHERE id=?').get(venda.veiculo_troca_id) : null;
+  const trocaDesc = tv ? [
+    `**${descVeiculo(tv)}**`, CATEGORIAS[tv.categoria] && tv.categoria !== 'carro' ? CATEGORIAS[tv.categoria].toLowerCase() : '',
+    tv.ano_fab || tv.ano_mod ? `ano ${tv.ano_fab || '–'}/${tv.ano_mod || '–'}` : '', tv.cor ? `cor ${tv.cor}` : '',
+    tv.placa ? `placa ${tv.placa}` : '', tv.renavam ? `RENAVAM ${tv.renavam}` : '', tv.chassi ? `chassi ${tv.chassi}` : '',
+    tv.km != null && tv.km !== '' ? `${Number(tv.km).toLocaleString('pt-BR')} km` : '', tv.combustivel ? `combustível ${tv.combustivel}` : '',
+  ].filter(Boolean).join(', ') : '';
+  ctx.troca = tv ? {
+    ...tv, descricao: descVeiculo(tv), completo: trocaDesc.replace(/\*\*/g, ''), km: tv.km != null ? Number(tv.km).toLocaleString('pt-BR') : '',
+    valor: brl(venda.valor_troca || tv.valor_compra), valor_extenso: valorExtenso(venda.valor_troca || tv.valor_compra),
+  } : {};
   if (venda) {
-    const linhas = pagamentos.map((p, i) => `${String.fromCharCode(97 + i)}) ${FORMAS[p.forma] || p.forma}${p.descricao ? ' – ' + p.descricao : ''}: ${brl(p.valor)} (${valorExtenso(p.valor)})${p.vencimento ? `, vencimento em ${dataBR(p.vencimento)}` : ''}${p.pago ? ' – quitado' : ''};`);
+    const linhas = pagamentos.map((p, i) => p.forma === 'troca' && tv
+      ? `${String.fromCharCode(97 + i)}) Veículo usado recebido como parte do pagamento, pelo valor de ${brl(p.valor)} (${valorExtenso(p.valor)}): ${trocaDesc};`
+      : `${String.fromCharCode(97 + i)}) ${FORMAS[p.forma] || p.forma}${p.descricao ? ' – ' + p.descricao : ''}: ${brl(p.valor)} (${valorExtenso(p.valor)})${p.vencimento ? `, vencimento em ${dataBR(p.vencimento)}` : ''}${p.pago ? ' – quitado' : ''};`);
     ctx.venda = {
       ...venda, valor: brl(venda.valor_venda), valor_extenso: valorExtenso(venda.valor_venda), data: dataBR(venda.data_venda),
-      pagamentos: linhas.join('\n') || 'À vista.', vendedor: vendedor ? vendedor.nome : '', garantia_dias: venda.garantia_dias ?? s.garantia_padrao_dias,
+      pagamentos: linhas.join('\n') || 'À vista.',
+      troca: tv ? `**Do veículo dado como parte do pagamento.** O(A) COMPRADOR(A) entrega à VENDEDORA, como parte do pagamento, o veículo ${trocaDesc}, avaliado de comum acordo em **${brl(venda.valor_troca || tv.valor_compra)} (${valorExtenso(venda.valor_troca || tv.valor_compra)})**. O(A) COMPRADOR(A) declara ser o legítimo proprietário do veículo, que o entrega livre e desembaraçado de quaisquer ônus, alienação, penhora, restrição judicial ou administrativa, e responde por multas, tributos (IPVA, licenciamento), débitos e infrações relativos a ele até esta data, ainda que apurados depois, bem como por vícios ocultos e pela origem do bem. Obriga-se também a entregar o documento de transferência (CRV/ATPV-e) assinado, com firma reconhecida quando exigido, e a chave reserva e o manual, quando houver. Constatado débito ou restrição anterior à entrega, o valor correspondente poderá ser abatido ou cobrado do(a) COMPRADOR(A).` : 'Não há veículo recebido como parte do pagamento.',
+      vendedor: vendedor ? vendedor.nome : '', garantia_dias: venda.garantia_dias ?? s.garantia_padrao_dias,
     };
   } else ctx.venda = { garantia_dias: s.garantia_padrao_dias };
   return ctx;
@@ -157,7 +173,8 @@ const VARIAVEIS = [
   ['compra.valor', 'Valor de compra'], ['compra.valor_extenso', 'Valor de compra por extenso'], ['compra.data', 'Data de entrada'], ['compra.forma', 'Forma de pagamento da compra'], ['veiculo.consignado_ate', 'Consignado até'], ['veiculo.numero_motor', 'Nº do motor'],
   ['distrato.data', 'Distrato: data'], ['distrato.hora', 'Distrato: hora'], ['distrato.km', 'Distrato: km na devolução'], ['distrato.motivo', 'Distrato: motivo'], ['distrato.valor_devolver', 'Distrato: valor a restituir'], ['distrato.valor_devolver_extenso', 'Distrato: valor por extenso'], ['distrato.multa', 'Distrato: multa'], ['distrato.observacoes', 'Distrato: observações'], ['distrato.operacao', 'Distrato: operação (COMPRA/CONSIGNAÇÃO)'],
   ['procuracao.procuradores', 'Procuração: lista de procuradores'], ['procuracao.modo', 'Procuração: em conjunto ou separadamente'],
-  ['venda.valor', 'Valor da venda'], ['venda.valor_extenso', 'Valor por extenso'], ['venda.data', 'Data da venda'], ['venda.pagamentos', 'Formas de pagamento (lista)'],
+  ['venda.valor', 'Valor da venda'], ['venda.valor_extenso', 'Valor por extenso'], ['venda.data', 'Data da venda'], ['venda.pagamentos', 'Formas de pagamento (lista)'], ['venda.troca', 'Cláusula do veículo dado na troca'],
+  ['troca.completo', 'Troca: dados completos do veículo'], ['troca.descricao', 'Troca: marca/modelo'], ['troca.placa', 'Troca: placa'], ['troca.renavam', 'Troca: RENAVAM'], ['troca.chassi', 'Troca: chassi'], ['troca.ano_fab', 'Troca: ano fab.'], ['troca.ano_mod', 'Troca: ano mod.'], ['troca.cor', 'Troca: cor'], ['troca.km', 'Troca: km'], ['troca.valor', 'Troca: valor'], ['troca.valor_extenso', 'Troca: valor por extenso'],
   ['venda.garantia_dias', 'Dias de garantia'], ['venda.vendedor', 'Vendedor responsável'],
   ['data_hoje', 'Data de hoje'], ['data_extenso', 'Data por extenso'],
   ['assinaturas', 'Bloco de assinaturas (loja + cliente)'], ['assinatura_empresa', 'Assinatura só da loja'], ['assinatura_fornecedor', 'Assinatura do fornecedor'], ['assinatura_cliente', 'Assinatura só do cliente'], ['assinaturas_fornecedor', 'Assinaturas loja + fornecedor (compra/consignação)'], ['assinatura_outorgante', 'Assinatura do outorgante (procuração)'], ['testemunhas', 'Duas testemunhas'],
