@@ -256,6 +256,13 @@ CREATE INDEX IF NOT EXISTS ix_vh_venda ON venda_historico(venda_id);`);
     ['proprietario_id', 'INTEGER REFERENCES pessoas(id)'], ['consultor_id', 'INTEGER REFERENCES users(id)'], ['condutor_entrada', 'TEXT'],
     ['crv_tipo', 'TEXT'], ['crv_numero', 'TEXT'], ['crv_codigo', 'TEXT'], ['consignado_ate', 'TEXT']].forEach(([c, t]) => { if (!cv.includes(c)) db.exec(`ALTER TABLE veiculos ADD COLUMN ${c} ${t}`); });
 }
+{ // troca que vale mais que a venda: a diferença ("troco") é devolvida ao cliente, parte na hora e parte depois
+  const cs = db.prepare('PRAGMA table_info(vendas)').all().map((c) => c.name);
+  if (!cs.includes('troco_valor')) db.exec('ALTER TABLE vendas ADD COLUMN troco_valor REAL DEFAULT 0');
+  // conta a pagar que vence quando o veículo dela (veiculo_id) for vendido
+  const cl = db.prepare('PRAGMA table_info(lancamentos)').all().map((c) => c.name);
+  if (!cl.includes('pagar_ao_vender')) db.exec('ALTER TABLE lancamentos ADD COLUMN pagar_ao_vender INTEGER DEFAULT 0');
+}
 // funcionários da loja (salários são lançados no financeiro ligados a eles)
 db.exec(`CREATE TABLE IF NOT EXISTS funcionarios (
   id INTEGER PRIMARY KEY,

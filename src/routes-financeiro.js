@@ -277,7 +277,7 @@ module.exports = function (api, can) {
           WHERE origem_id=? AND NOT (categoria='Restituição a sócios' AND status='pago')`).run(atual.data_pagamento, atual.data_pagamento, cur.id);
       }
     })();
-    if (cur.venda_id) db.prepare('UPDATE venda_pagamentos SET pago=? WHERE venda_id=? AND valor=? AND vencimento=?').run(status === 'pago' ? 1 : 0, cur.venda_id, cur.valor, cur.vencimento);
+    if (cur.venda_id && cur.tipo === 'entrada') db.prepare('UPDATE venda_pagamentos SET pago=? WHERE venda_id=? AND valor=? AND vencimento=?').run(status === 'pago' ? 1 : 0, cur.venda_id, cur.valor, cur.vencimento);
     res.json({ ok: true });
   });
   api.delete('/lancamentos/:id', can('financeiro'), (req, res) => {

@@ -138,14 +138,21 @@ function buildContext({ venda_id, veiculo_id, pessoa_id } = {}) {
     ...tv, descricao: descVeiculo(tv), completo: trocaDesc.replace(/\*\*/g, ''), km: tv.km != null ? Number(tv.km).toLocaleString('pt-BR') : '',
     valor: brl(venda.valor_troca || tv.valor_compra), valor_extenso: valorExtenso(venda.valor_troca || tv.valor_compra),
   } : {};
+  // troca que vale mais que a venda: diferença devolvida ao comprador (agora e/ou depois)
+  const troco = venda && venda.troco_valor > 0 ? db.prepare("SELECT valor, vencimento, data_pagamento, status, pagar_ao_vender FROM lancamentos WHERE venda_id=? AND tipo='saida' AND categoria='Compra de veículos' AND status<>'cancelado' ORDER BY id").all(venda.id) : [];
+  const trocoTxt = venda && venda.troco_valor > 0 ? `Como o veículo recebido foi avaliado em valor superior ao desta venda, a VENDEDORA devolve ao(à) COMPRADOR(A) a diferença de **${brl(venda.troco_valor)} (${valorExtenso(venda.troco_valor)})**${troco.length ? ', ' + troco.map((t) => t.status === 'pago'
+    ? `${brl(t.valor)} (${valorExtenso(t.valor)}) pagos em ${dataBR(t.data_pagamento || t.vencimento)}`
+    : t.pagar_ao_vender ? `${brl(t.valor)} (${valorExtenso(t.valor)}) a pagar quando o veículo recebido for vendido pela VENDEDORA, com previsão para ${dataBR(t.vencimento)}`
+      : `${brl(t.valor)} (${valorExtenso(t.valor)}) a pagar até ${dataBR(t.vencimento)}`).join(' e ') : ''}.` : '';
   if (venda) {
     const linhas = pagamentos.map((p, i) => p.forma === 'troca' && tv
       ? `${String.fromCharCode(97 + i)}) Veículo usado recebido como parte do pagamento, pelo valor de ${brl(p.valor)} (${valorExtenso(p.valor)}): ${trocaDesc};`
       : `${String.fromCharCode(97 + i)}) ${FORMAS[p.forma] || p.forma}${p.descricao ? ' – ' + p.descricao : ''}: ${brl(p.valor)} (${valorExtenso(p.valor)})${p.vencimento ? `, vencimento em ${dataBR(p.vencimento)}` : ''}${p.pago ? ' – quitado' : ''};`);
     ctx.venda = {
       ...venda, valor: brl(venda.valor_venda), valor_extenso: valorExtenso(venda.valor_venda), data: dataBR(venda.data_venda),
-      pagamentos: linhas.join('\n') || 'À vista.',
-      troca: tv ? `**Do veículo dado como parte do pagamento.** O(A) COMPRADOR(A) entrega à VENDEDORA, como parte do pagamento, o veículo ${trocaDesc}, avaliado de comum acordo em **${brl(venda.valor_troca || tv.valor_compra)} (${valorExtenso(venda.valor_troca || tv.valor_compra)})**. O(A) COMPRADOR(A) declara ser o legítimo proprietário do veículo, que o entrega livre e desembaraçado de quaisquer ônus, alienação, penhora, restrição judicial ou administrativa, e responde por multas, tributos (IPVA, licenciamento), débitos e infrações relativos a ele até esta data, ainda que apurados depois, bem como por vícios ocultos e pela origem do bem. Obriga-se também a entregar o documento de transferência (CRV/ATPV-e) assinado, com firma reconhecida quando exigido, e a chave reserva e o manual, quando houver. Constatado débito ou restrição anterior à entrega, o valor correspondente poderá ser abatido ou cobrado do(a) COMPRADOR(A).` : 'Não há veículo recebido como parte do pagamento.',
+      pagamentos: (linhas.join('\n') || 'À vista.') + (venda.troco_valor > 0 ? `\n(–) Diferença da troca devolvida ao(à) COMPRADOR(A): ${brl(venda.troco_valor)} (${valorExtenso(venda.troco_valor)}).` : ''),
+      troco: trocoTxt.replace(/\*\*/g, ''),
+      troca: tv ? `**Do veículo dado como parte do pagamento.** O(A) COMPRADOR(A) entrega à VENDEDORA, como parte do pagamento, o veículo ${trocaDesc}, avaliado de comum acordo em **${brl(venda.valor_troca || tv.valor_compra)} (${valorExtenso(venda.valor_troca || tv.valor_compra)})**. O(A) COMPRADOR(A) declara ser o legítimo proprietário do veículo, que o entrega livre e desembaraçado de quaisquer ônus, alienação, penhora, restrição judicial ou administrativa, e responde por multas, tributos (IPVA, licenciamento), débitos e infrações relativos a ele até esta data, ainda que apurados depois, bem como por vícios ocultos e pela origem do bem. Obriga-se também a entregar o documento de transferência (CRV/ATPV-e) assinado, com firma reconhecida quando exigido, e a chave reserva e o manual, quando houver. Constatado débito ou restrição anterior à entrega, o valor correspondente poderá ser abatido ou cobrado do(a) COMPRADOR(A).${trocoTxt ? ' ' + trocoTxt + ' Havendo débito ou restrição do veículo recebido, o valor poderá ser abatido da diferença ainda não paga.' : ''}` : 'Não há veículo recebido como parte do pagamento.',
       vendedor: vendedor ? vendedor.nome : '', garantia_dias: venda.garantia_dias ?? s.garantia_padrao_dias,
     };
   } else ctx.venda = { garantia_dias: s.garantia_padrao_dias };

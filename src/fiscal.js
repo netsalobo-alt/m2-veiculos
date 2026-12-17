@@ -100,11 +100,15 @@ function dadosVenda(vendaId) {
 }
 
 // texto padrão das informações complementares (o usuário pode editar antes de emitir)
-const obsPadrao = (s, v) => [`Venda nº ${s.id} - ${descVeiculo(v)}${v.placa ? ' placa ' + v.placa : ''}.`, s.valor_troca > 0 ? `Veículo recebido na troca como parte do pagamento: R$ ${Number(s.valor_troca).toFixed(2).replace('.', ',')}.` : '']
+const rs = (n) => `R$ ${Number(n).toFixed(2).replace('.', ',')}`;
+const obsPadrao = (s, v) => [`Venda nº ${s.id} - ${descVeiculo(v)}${v.placa ? ' placa ' + v.placa : ''}.`, s.valor_troca > 0 ? (s.troco_valor > 0
+  ? `Veículo recebido na troca avaliado em ${rs(s.valor_troca)}, dos quais ${rs(s.valor_troca - s.troco_valor)} quitam esta venda e ${rs(s.troco_valor)} são devolvidos ao comprador.`
+  : `Veículo recebido na troca como parte do pagamento: ${rs(s.valor_troca)}.`) : '']
   .filter(Boolean).join(' ').slice(0, 2000);
 
 function montarPedido({ s, v, p, pags, c, doc, ncm }, referencia, ibge, observacoes = null) {
-  const pagamentos = (pags.length ? pags : [{ forma: 'outro', valor: s.valor_venda, pago: 1 }])
+  // troca maior que a venda: na nota entra só a parte da troca que quita a venda
+  const pagamentos = (pags.length ? pags.map((g) => (g.forma === 'troca' && s.troco_valor > 0 ? { ...g, valor: g.valor - s.troco_valor } : g)) : [{ forma: 'outro', valor: s.valor_venda, pago: 1 }])
     .map((g) => ({ forma: TPAG[g.forma] || '99', valor: Math.round(g.valor * 100) / 100, aVista: !!g.pago || g.forma === 'troca' }));
   const pj = doc.length === 14;
   // inscrição estadual só para empresa (o cadastro usa o campo "RG / IE")
@@ -274,7 +278,7 @@ function rotas(api, can) {
   api.get('/fiscal/vendas/:id/previa', can('fiscal'), (req, res) => {
     const d = dadosVenda(Number(req.params.id));
     res.json({ pendencias: d.pend, ambiente: d.c.ambiente, valor: d.s.valor_venda, cliente: d.p && { nome: d.p.nome, cpf_cnpj: d.p.cpf_cnpj, cidade: d.p.cidade, uf: d.p.uf }, veiculo: { descricao: descricaoProduto(d.v), info: infoVeiculo(d.v), ncm: d.ncm },
-      pagamentos: d.pags.map((g) => ({ forma: g.forma, valor: g.valor, tpag: TPAG[g.forma] || '99' })), operacao: opDaVenda(d.c, d.v), observacoes: obsUltima(d.s.id) ?? obsPadrao(d.s, d.v), observacoes_padrao: obsPadrao(d.s, d.v),
+      pagamentos: d.pags.map((g) => ({ forma: g.forma, valor: g.forma === 'troca' && d.s.troco_valor > 0 ? g.valor - d.s.troco_valor : g.valor, tpag: TPAG[g.forma] || '99' })), operacao: opDaVenda(d.c, d.v), observacoes: obsUltima(d.s.id) ?? obsPadrao(d.s, d.v), observacoes_padrao: obsPadrao(d.s, d.v),
       notas: db.prepare('SELECT id,numero,serie,status,ambiente,criado_em,motivo FROM notas_fiscais WHERE venda_id=? ORDER BY id DESC').all(d.s.id).map((n) => ({ ...n, status_txt: STATUS_TXT[n.status] })) });
   });
   api.post('/fiscal/vendas/:id/emitir', can('fiscal'), async (req, res, next) => {
