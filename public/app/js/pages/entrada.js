@@ -2,6 +2,7 @@
 // documentos da entrada (contrato, procuração), condições de pagamento, extrato e distratos.
 import { get, post, put, esc, brl, num, dt, dth, today, can, modal, toast, fail, field, areaField, selectField, table, bindRows, icon, pill, pessoaPicker, FORMAS, state } from '../core.js';
 import { gerarDocumento } from './documentos.js';
+import { extratoTroco } from './vendas.js';
 import { distratoForm, TIPOS_DISTRATO } from './distratos.js';
 
 const OPERACAO = { compra: 'Compra do veículo', consignado: 'Consignação', intermediacao: 'Intermediação', troca: 'Recebido na troca' };
@@ -17,7 +18,8 @@ const abrir = (url) => window.open(url, '_blank', 'noopener');
 export async function tabEntrada(el, v, reload, editar) {
   el.innerHTML = '<div class="empty">Carregando…</div>';
   const custo = can('custos');
-  const [vist, distratos] = await Promise.all([get(`/veiculos/${v.id}/vistoria`), get(`/distratos?veiculo_id=${v.id}`)]);
+  const [vist, distratos, troco] = await Promise.all([get(`/veiculos/${v.id}/vistoria`), get(`/distratos?veiculo_id=${v.id}`),
+    custo && v.origem === 'troca' ? get(`/vendas/troco-da-troca/${v.id}`).catch(() => null) : null]);
   const vs = vist.vistoria;
   const contagem = { ok: 0, avaria: 0, falta: 0, na: 0 };
   if (vs) Object.values(vs.itens || {}).forEach((x) => { contagem[x.s] = (contagem[x.s] || 0) + 1; });
@@ -64,7 +66,9 @@ export async function tabEntrada(el, v, reload, editar) {
           ${campo('Km na entrada', vs && vs.km != null ? num(vs.km) + ' km' : v.km != null ? num(v.km) + ' km' : '')}
           ${campo('CRV', esc([CRV[v.crv_tipo], v.crv_numero].filter(Boolean).join(' · ')), custo && v.crv_codigo ? `<div class="t2">código de segurança informado</div>` : '')}
           ${v.nfe_chave ? campo('NF-e de entrada', `<span class="t2" style="word-break:break-all">${esc(v.nfe_chave)}</span>`) : ''}
-        </dl></section>
+        </dl>
+        ${troco && troco.status !== 'cancelada' ? `<div style="margin-top:18px"><div class="card-h" style="margin-bottom:6px"><h3 style="margin:0">Troco ao antigo dono${troco.cliente ? ` · ${esc(troco.cliente)}` : ''}</h3><a class="linkbtn" href="#/venda/${troco.id}">Abrir a venda nº ${troco.id} ↗</a></div>
+          ${extratoTroco({ ...troco, recebido: `${v.marca} ${v.modelo}` })}</div>` : ''}</section>
 
       <section class="stack">
         <div class="card"><div class="card-h"><h2>Checklist de vistoria</h2></div>

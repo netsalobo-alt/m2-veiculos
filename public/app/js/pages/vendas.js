@@ -234,6 +234,26 @@ export async function nova(view, { params }) {
   };
 }
 
+// ------------------------------------------------------------------ extrato do troco
+// troca que vale mais que a venda: avaliação − parte que pagou a venda = crédito do cliente − pagamentos = falta pagar
+export function extratoTroco({ valor_troca, troco_valor, troco = [], vendido, recebido }) {
+  const ativos = troco.filter((l) => l.status !== 'cancelado');
+  const pagos = ativos.filter((l) => l.status === 'pago');
+  const pend = ativos.filter((l) => l.status === 'pendente');
+  const falta = Math.round(pend.reduce((a, l) => a + l.valor, 0) * 100) / 100;
+  const linha = (cls, rot, val, sub = '') => `<div class="ext-l ${cls}"><span><span>${rot}</span>${sub ? `<small>${sub}</small>` : ''}</span><strong>${val}</strong></div>`;
+  const menos = (v) => `− ${brl(v)}`;
+  return `<div class="ext">
+    ${linha('', `Avaliação do ${esc(recebido)}`, brl(valor_troca))}
+    ${linha('', `(−) Usado para pagar o ${esc(vendido)}`, menos(valor_troca - troco_valor))}
+    ${linha('sub', '= Crédito do cliente', brl(troco_valor))}
+    ${pagos.map((l) => linha('', `(−) Pago em ${dt(l.data_pagamento || l.vencimento)}${l.forma ? ' · ' + esc(FORMAS[l.forma] || l.forma) : ''}`, menos(l.valor))).join('')}
+    ${falta > 0.009
+    ? linha('fim warn', `Falta pagar ao cliente ${pill('A pagar', 'warn')}`, brl(falta), pend.map((l) => (l.pagar_ao_vender ? `Quando o ${esc(recebido)} for vendido · previsão ${dt(l.vencimento)}` : `Vence em ${dt(l.vencimento)}`)).join('<br>') + (can('financeiro') ? '<br>Baixa em Contas a pagar e receber' : ''))
+    : linha('fim ok', `Crédito do cliente ${pill('Quitado', 'ok')}`, brl(0))}
+  </div>`;
+}
+
 // ------------------------------------------------------------------ detalhe
 export async function detail(view, { id, params }) {
   const s = await get('/vendas/' + id);
@@ -255,15 +275,10 @@ export async function detail(view, { id, params }) {
           { label: 'Situação', html: (p) => (p.forma === 'troca' ? pill('Veículo recebido', 'info') : p.pago ? pill('Recebido', 'ok') : pill('A receber', 'warn')) },
           { label: 'Valor', num: true, html: (p) => brl(p.valor) }], s.pagamentos, { foot: s.troco_valor > 0 ? ['Total da venda', '', `troco de ${brl(s.troco_valor)} ao cliente`, brl(s.valor_venda)] : ['Total', '', '', brl(s.valor_venda)] })}
           ${can('financeiro') ? '<p class="small" style="margin:12px 0 0">Recebimentos pendentes são baixados em Contas a pagar e receber.</p>' : ''}</section>
-        ${s.troca ? `<section class="card"><h2>Veículo recebido na troca</h2><div class="kv"><span>${esc(vdesc(s.troca))} · ${s.troca.ano_mod || ''} · ${esc(s.troca.placa || '')}</span><strong>${brl(s.valor_troca)}</strong></div>
-          ${s.troco_valor > 0 ? `<div class="kv"><span>Quita esta venda</span><strong>${brl(s.valor_troca - s.troco_valor)}</strong></div>
-          <div class="kv total"><span>Diferença devolvida ao cliente</span><strong>${brl(s.troco_valor)}</strong></div>
-          ${table([{ label: 'Pagamento ao cliente', html: (l) => esc(l.pagar_ao_vender && l.status === 'pendente' ? 'Saldo · quando o veículo da troca for vendido' : l.status === 'pago' ? 'Pago' : 'Saldo') },
-            { label: 'Data', html: (l) => dt(l.status === 'pago' ? l.data_pagamento : l.vencimento) + (l.status === 'pendente' && l.pagar_ao_vender ? '<div class="t2">previsão</div>' : '') },
-            { label: 'Situação', html: (l) => (l.status === 'pago' ? pill('Pago', 'ok') : l.status === 'cancelado' ? pill('Cancelado', 'bad') : pill('A pagar', 'warn')) },
-            { label: 'Valor', num: true, html: (l) => brl(l.valor) }], s.troco)}
-          ${can('financeiro') ? '<p class="small" style="margin:10px 0 0">O saldo é pago em Contas a pagar e receber.</p>' : ''}` : ''}
-          <a class="linkbtn" href="#/veiculo/${s.troca.id}">Abrir no estoque</a></section>` : ''}
+        ${s.troca ? `<section class="card"><div class="card-h"><h2>Veículo recebido na troca</h2><a class="linkbtn" href="#/veiculo/${s.troca.id}">Abrir no estoque ↗</a></div>
+          <p class="muted" style="margin:-6px 0 10px">${esc(vdesc(s.troca))}${s.troca.ano_mod ? ' · ' + s.troca.ano_mod : ''}${s.troca.placa ? ' · ' + esc(s.troca.placa) : ''}</p>
+          ${s.troco_valor > 0 ? extratoTroco({ ...s, vendido: `${v.marca} ${v.modelo}`, recebido: `${s.troca.marca} ${s.troca.modelo}` })
+            : `<div class="kv"><span>Valor da troca</span><strong>${brl(s.valor_troca)}</strong></div>`}</section>` : ''}
         <section class="card"><div class="card-h"><h2>Documentos</h2></div>${table([{ label: 'Documento', key: 'titulo' }, { label: 'Criado', html: (d) => dth(d.criado_em) },
           { label: 'Situação', html: (d) => (d.assinado_em ? pill('Assinado', 'ok') : d.status === 'enviado' ? pill('Aguardando assinatura', 'warn') : pill('Gerado')) }], s.documentos, { onRow: true, empty: 'Nenhum documento gerado ainda.' })}</section>
         ${s.historico && s.historico.length ? `<section class="card"><h2>Histórico de correções</h2>${s.historico.map((h) => `<div style="padding:10px 0;border-bottom:1px solid var(--line-header)">

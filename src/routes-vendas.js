@@ -90,7 +90,7 @@ module.exports = function (api, can) {
     s.troca = s.veiculo_troca_id ? db.prepare('SELECT id,marca,modelo,versao,placa,ano_mod,valor_compra FROM veiculos WHERE id=?').get(s.veiculo_troca_id) : null;
     s.documentos = db.prepare('SELECT id,titulo,tipo,status,criado_em,assinado_em FROM documentos WHERE venda_id=? ORDER BY id DESC').all(s.id);
     s.lancamentos = db.prepare('SELECT id,tipo,descricao,valor,vencimento,status FROM lancamentos WHERE venda_id=? ORDER BY vencimento').all(s.id);
-    s.troco = s.troco_valor > 0 ? db.prepare("SELECT id,descricao,valor,vencimento,data_pagamento,status,pagar_ao_vender FROM lancamentos WHERE venda_id=? AND tipo='saida' AND categoria='Compra de veículos' ORDER BY id").all(s.id) : [];
+    s.troco = s.troco_valor > 0 ? db.prepare("SELECT id,descricao,valor,vencimento,data_pagamento,status,forma,pagar_ao_vender FROM lancamentos WHERE venda_id=? AND tipo='saida' AND categoria='Compra de veículos' ORDER BY id").all(s.id) : [];
     if (req.user.perms.includes('custos')) s.lucro = s.valor_venda - s.veiculo.custo_total - (s.comissao_valor || 0);
     else { delete s.veiculo.valor_compra; delete s.veiculo.custo_total; delete s.veiculo.custos_total; delete s.veiculo.margem; }
     res.json(s);
@@ -100,6 +100,16 @@ module.exports = function (api, can) {
   api.get('/vendas/troco-pendente/:veiculo', can('vendas'), (req, res) => {
     res.json(db.prepare(`SELECT l.id, l.valor, l.vencimento, p.nome pessoa FROM lancamentos l LEFT JOIN pessoas p ON p.id=l.pessoa_id
       WHERE l.veiculo_id=? AND l.pagar_ao_vender=1 AND l.status='pendente' ORDER BY l.id`).all(req.params.veiculo));
+  });
+
+  // extrato do troco visto pelo veículo que entrou na troca (aba Entrada dele)
+  api.get('/vendas/troco-da-troca/:veiculo', can('custos'), (req, res) => {
+    const s = db.prepare(`SELECT s.id, s.valor_venda, s.valor_troca, s.troco_valor, s.status, p.nome cliente, v.marca, v.modelo, v.versao, v.placa
+      FROM vendas s JOIN pessoas p ON p.id=s.cliente_id JOIN veiculos v ON v.id=s.veiculo_id WHERE s.veiculo_troca_id=? AND s.troco_valor>0 ORDER BY s.id DESC LIMIT 1`).get(req.params.veiculo);
+    if (!s) return res.json(null);
+    s.vendido = descVeiculo(s);
+    s.troco = db.prepare("SELECT id,valor,vencimento,data_pagamento,status,forma,pagar_ao_vender FROM lancamentos WHERE venda_id=? AND tipo='saida' AND categoria='Compra de veículos' ORDER BY id").all(s.id);
+    res.json(s);
   });
 
   api.post('/vendas', can('vendas'), (req, res) => {
