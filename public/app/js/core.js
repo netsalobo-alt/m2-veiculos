@@ -193,58 +193,97 @@ export function openUrl(url) { window.open(url, '_blank', 'noopener'); }
 
 // busca de pessoa com cadastro rápido
 // seletor de cliente/fornecedor com busca digitada: nome, código (#ID), CPF/CNPJ ou telefone. "+" cadastra um novo.
+const ppDig = (x) => String(x || '').replace(/\D/g, '');
+const ppSem = (x) => String(x || '').normalize('NFD').replace(/[̀-ͯ]/g, '').toLowerCase();
+// "JOSÉ DA SILVA" → "José da Silva" só na exibição (o cadastro continua como foi digitado)
+const ppNome = (n) => {
+  n = String(n || '').trim();
+  if (n !== n.toUpperCase() || !/\p{L}{3}/u.test(n)) return n;
+  return n.toLowerCase().split(/\s+/).map((w, i) => (i && /^(de|da|do|das|dos|e)$/.test(w) ? w : /^(ltda|me|epp|eireli|mei|s\/?a)$/.test(w) ? w.toUpperCase() : w.replace(/(^|[-/'])(\p{L})/gu, (m, a, b) => a + b.toUpperCase()))).join(' ');
+};
+const ppDoc = (v) => { const d = ppDig(v); return d.length === 11 ? d.replace(/(\d{3})(\d{3})(\d{3})(\d{2})/, '$1.$2.$3-$4') : d.length === 14 ? d.replace(/(\d{2})(\d{3})(\d{3})(\d{4})(\d{2})/, '$1.$2.$3/$4-$5') : v || ''; };
+const ppFone = (v) => { const d = ppDig(v).replace(/^55(?=\d{10,11}$)/, ''); return d.length === 11 ? d.replace(/(\d{2})(\d{5})(\d{4})/, '($1) $2-$3') : d.length === 10 ? d.replace(/(\d{2})(\d{4})(\d{4})/, '($1) $2-$3') : v || ''; };
+const ppIni = (n) => { const w = ppSem(n).replace(/[^a-z ]/g, '').split(' ').filter((x) => x && !/^(de|da|do|das|dos|e|ltda|me|epp)$/.test(x)); return ((w[0] || '?')[0] + (w.length > 1 ? w[w.length - 1][0] : '')).toUpperCase(); };
+// destaca no nome os termos digitados (sem diferenciar acento/maiúscula)
+const ppMarca = (nome, termos) => {
+  const base = ppSem(nome), on = new Array(nome.length).fill(false);
+  termos.forEach((t) => { let i = base.indexOf(t); while (t && i >= 0) { for (let k = i; k < i + t.length; k++) on[k] = true; i = base.indexOf(t, i + t.length); } });
+  let out = '', aberto = false;
+  [...nome].forEach((c, i) => { if (on[i] !== aberto) { out += on[i] ? '<mark>' : '</mark>'; aberto = on[i]; } out += esc(c); });
+  return out + (aberto ? '</mark>' : '');
+};
 export async function pessoaPicker(container, { name = 'cliente_id', value = null, label = 'Cliente', required = true, disabled = false } = {}) {
   const pessoas = await get('/pessoas');
-  const sem = (x) => String(x || '').normalize('NFD').replace(/[̀-ͯ]/g, '').toLowerCase();
-  const dig = (x) => String(x || '').replace(/\D/g, '');
-  const rotulo = (p) => `${p.nome} · #${p.id}`;
+  pessoas.forEach((p) => { p._nome = ppNome(p.nome); p._sem = ppSem(p.nome); p._dig = ppDig(p.cpf_cnpj); p._fone = ppDig(p.telefone); });
+  pessoas.sort((a, b) => a.id - b.id); // sempre em ordem de código
+  const rotulo = (p) => `${p._nome} · #${p.id}`;
   const lid = `pp-${name}-${Math.random().toString(36).slice(2, 7)}`;
   const atual = pessoas.find((p) => String(p.id) === String(value));
   container.innerHTML = `<label for="${lid}-in">${esc(label)}</label>
-    <div class="pp" style="position:relative;display:flex;gap:8px;margin-top:7px">
+    <div class="pp">
       <input type="hidden" name="${name}" value="${atual ? atual.id : ''}" ${required ? 'data-required' : ''}>
       <input id="${lid}-in" type="search" role="combobox" aria-autocomplete="list" aria-expanded="false" aria-controls="${lid}-ls" autocomplete="off"
-        placeholder="Digite o nome, código, CPF/CNPJ ou telefone" value="${atual ? esc(rotulo(atual)) : ''}" style="margin:0;flex:1" ${disabled ? 'disabled title="Travado"' : ''}>
-      <button type="button" class="btn ghost" data-new aria-label="Novo cadastro" title="Novo cadastro" style="min-height:46px;min-width:46px;padding:0 12px;font-size:22px;line-height:1" ${disabled ? 'hidden' : ''}>+</button>
-      <ul id="${lid}-ls" role="listbox" hidden style="position:absolute;z-index:30;left:0;right:54px;top:calc(100% + 4px);max-height:300px;overflow:auto;margin:0;padding:4px;list-style:none;background:var(--surface);border:1px solid var(--line);border-radius:10px;box-shadow:0 10px 30px #0000001f"></ul>
+        placeholder="Nome, código, CPF/CNPJ ou telefone" value="${atual ? esc(rotulo(atual)) : ''}" ${disabled ? 'disabled title="Travado"' : ''}>
+      <button type="button" class="btn ghost pp-add" data-new aria-label="Novo cadastro" title="Novo cadastro" ${disabled ? 'hidden' : ''}>+</button>
+      <div class="pp-pop" hidden><div class="pp-head"></div><ul id="${lid}-ls" role="listbox" aria-label="${esc(label)}"></ul>
+        <button type="button" class="pp-foot" data-new2>${icon('plus')}<span></span></button></div>
     </div>`;
   const hid = container.querySelector(`[name="${name}"]`), inp = container.querySelector('[role=combobox]'), ls = container.querySelector('[role=listbox]');
+  const pop = container.querySelector('.pp-pop'), head = container.querySelector('.pp-head'), foot = container.querySelector('[data-new2]');
   let itens = [], ativo = -1;
-  const fechar = () => { ls.hidden = true; inp.setAttribute('aria-expanded', 'false'); inp.removeAttribute('aria-activedescendant'); ativo = -1; };
+  const fechar = () => { pop.hidden = true; inp.setAttribute('aria-expanded', 'false'); inp.removeAttribute('aria-activedescendant'); ativo = -1; };
   const marcar = (i) => {
     ativo = i;
-    ls.querySelectorAll('li').forEach((li, k) => { const on = k === i; li.setAttribute('aria-selected', on); li.style.background = on ? 'var(--outline-hover)' : ''; if (on) li.scrollIntoView({ block: 'nearest' }); });
-    if (i >= 0) inp.setAttribute('aria-activedescendant', `${lid}-o${i}`);
+    ls.querySelectorAll('li[data-i]').forEach((li, k) => { const on = k === i; li.setAttribute('aria-selected', on); if (on) li.scrollIntoView({ block: 'nearest' }); });
+    if (i >= 0) inp.setAttribute('aria-activedescendant', `${lid}-o${i}`); else inp.removeAttribute('aria-activedescendant');
   };
   const escolher = (p) => { hid.value = p.id; inp.value = rotulo(p); fechar(); hid.dispatchEvent(new Event('change', { bubbles: true })); };
   const filtrar = () => {
     const q = inp.value.trim();
-    const t = sem(q).replace(/^#/, ''), d = dig(q);
-    const termos = sem(q).split(/\s+/).filter(Boolean);
-    itens = !q ? pessoas.slice(0, 30) : pessoas.filter((p) => String(p.id) === t || termos.every((w) => sem(p.nome).includes(w)) || (d.length >= 3 && (dig(p.cpf_cnpj).includes(d) || dig(p.telefone).includes(d))))
-      .sort((a, b) => (String(b.id) === t) - (String(a.id) === t) || sem(a.nome).indexOf(termos[0] || '') - sem(b.nome).indexOf(termos[0] || '') || a.nome.localeCompare(b.nome)).slice(0, 30);
-    ls.innerHTML = itens.length ? itens.map((p, i) => `<li id="${lid}-o${i}" role="option" data-i="${i}" style="padding:9px 10px;border-radius:8px;cursor:pointer">
-        <div style="font-weight:600">${esc(p.nome)} <span class="muted" style="font-weight:500">#${p.id}</span></div>
-        <div class="small muted">${esc([p.cpf_cnpj, p.telefone, [p.cidade, p.uf].filter(Boolean).join('/')].filter(Boolean).join(' · ') || 'Sem CPF/telefone')}</div></li>`).join('')
-      : `<li class="small muted" style="padding:10px">Ninguém encontrado. Use o + para cadastrar.</li>`;
-    ls.hidden = false; inp.setAttribute('aria-expanded', 'true'); marcar(itens.length && q ? 0 : -1);
+    const t = ppSem(q).replace(/^#/, ''), d = ppDig(q);
+    const termos = ppSem(q).split(/\s+/).filter(Boolean);
+    const docBusca = d.length >= 3 && d.length === q.replace(/[\s.\-/()#]/g, '').length; // digitou só números
+    const lista = !q ? pessoas : pessoas.filter((p) => String(p.id) === t || termos.every((w) => p._sem.includes(w)) || (d.length >= 3 && (p._dig.includes(d) || p._fone.includes(d))))
+      .sort((a, b) => (String(b.id) === t) - (String(a.id) === t) || a.id - b.id);
+    itens = lista.slice(0, 40);
+    head.textContent = !q ? `${lista.length} cadastro(s) · por código` : lista.length ? `${lista.length} encontrado(s)${lista.length > itens.length ? ` · mostrando ${itens.length}` : ''}` : '';
+    head.hidden = !head.textContent;
+    ls.innerHTML = itens.length ? itens.map((p, i) => {
+      const doc = ppDoc(p.cpf_cnpj), fone = ppFone(p.telefone);
+      const cidade = /\p{L}/u.test(p.cidade || '') ? [p.cidade, p.uf].filter(Boolean).join('/') : p.uf || '';
+      const marcaDig = (txt, raw) => (docBusca && raw.includes(d) ? `<mark>${esc(txt)}</mark>` : esc(txt));
+      return `<li id="${lid}-o${i}" role="option" data-i="${i}" aria-selected="false">
+        <span class="pp-av ${p.tipo_pessoa === 'PJ' ? 'pj' : ''}" aria-hidden="true">${p.tipo_pessoa === 'PJ' ? icon('doc') : esc(ppIni(p.nome))}</span>
+        <span class="pp-tx"><span class="pp-nm">${termos.length && !docBusca ? ppMarca(p._nome, termos) : esc(p._nome)}</span>
+          <span class="pp-meta">${[doc ? `<span>${p._dig.length === 14 ? 'CNPJ' : 'CPF'} ${marcaDig(doc, p._dig)}</span>` : '', fone ? `<span>${marcaDig(fone, p._fone)}</span>` : '', cidade ? `<span>${esc(cidade)}</span>` : ''].filter(Boolean).join('') || '<span>Sem CPF ou telefone</span>'}</span></span>
+        <span class="pp-id">#${p.id}</span></li>`;
+    }).join('') : `<li class="pp-vazio">Ninguém encontrado para “${esc(q)}”.</li>`;
+    foot.querySelector('span').textContent = q && !docBusca && !itens.length ? `Cadastrar “${q}”` : 'Cadastrar novo · ou importar CNH, RG ou cartão CNPJ';
+    foot.hidden = disabled;
+    pop.hidden = false; inp.setAttribute('aria-expanded', 'true'); marcar(itens.length && q ? 0 : -1);
   };
   inp.addEventListener('input', () => { hid.value = ''; filtrar(); });
   inp.addEventListener('focus', () => { if (!hid.value) filtrar(); else inp.select(); });
   inp.addEventListener('keydown', (e) => {
-    if (e.key === 'ArrowDown') { e.preventDefault(); if (ls.hidden) filtrar(); marcar(Math.min(itens.length - 1, ativo + 1)); }
+    if (e.key === 'ArrowDown') { e.preventDefault(); if (pop.hidden) filtrar(); marcar(Math.min(itens.length - 1, ativo + 1)); }
     else if (e.key === 'ArrowUp') { e.preventDefault(); marcar(Math.max(0, ativo - 1)); }
-    else if (e.key === 'Enter') { if (!ls.hidden && itens[ativo]) { e.preventDefault(); escolher(itens[ativo]); } }
-    else if (e.key === 'Escape') { if (!ls.hidden) { e.preventDefault(); e.stopPropagation(); fechar(); } }
+    else if (e.key === 'Enter') { if (!pop.hidden && itens[ativo]) { e.preventDefault(); escolher(itens[ativo]); } }
+    else if (e.key === 'Escape') { if (!pop.hidden) { e.preventDefault(); e.stopPropagation(); fechar(); } }
   });
   ls.addEventListener('mousedown', (e) => { const li = e.target.closest('li[data-i]'); if (li) { e.preventDefault(); escolher(itens[Number(li.dataset.i)]); } });
+  ls.addEventListener('mousemove', (e) => { const li = e.target.closest('li[data-i]'); if (li && Number(li.dataset.i) !== ativo) marcar(Number(li.dataset.i)); });
   inp.addEventListener('blur', () => setTimeout(() => {
     fechar();
     const p = pessoas.find((x) => String(x.id) === hid.value);
     if (p) inp.value = rotulo(p); // texto solto sem escolher não vale
-  }, 120));
-  container.querySelector('[data-new]').onclick = async () => {
+  }, 150));
+  const novo = async () => {
+    const q = inp.value.trim();
     const { pessoaForm } = await import('./pages/pessoas.js');
-    pessoaForm(null, async (id) => { await pessoaPicker(container, { name, value: id, label, required, disabled }); });
+    // aproveita o que foi digitado: nome ou CPF/CNPJ
+    const pre = !q || hid.value ? null : ppDig(q).length >= 11 && ppDig(q).length === q.replace(/[\s.\-/]/g, '').length ? { cpf_cnpj: ppDoc(q) } : /\p{L}/u.test(q) ? { nome: q } : null;
+    pessoaForm(pre, async (id) => { await pessoaPicker(container, { name, value: id, label, required, disabled }); });
   };
+  container.querySelector('[data-new]').onclick = novo;
+  foot.addEventListener('mousedown', (e) => { e.preventDefault(); fechar(); novo(); });
 }
