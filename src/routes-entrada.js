@@ -159,7 +159,7 @@ module.exports = function (api, can) {
   api.get('/veiculos/:id/condicoes', can('custos'), (req, res) => {
     const v = veiculo(req.params.id);
     const compra = db.prepare(`SELECT l.id,l.descricao,l.valor,l.vencimento,l.data_pagamento,l.status,l.forma,c.nome conta FROM lancamentos l LEFT JOIN contas c ON c.id=l.conta_id
-      WHERE l.veiculo_id=? AND l.categoria='Compra de veículos' AND l.venda_id IS NULL ORDER BY l.vencimento`).all(v.id);
+      WHERE l.veiculo_id=? AND l.categoria='Compra de veículos' AND (l.venda_id IS NULL OR l.status<>'cancelado') ORDER BY l.vencimento`).all(v.id);
     const venda = db.prepare("SELECT s.*, p.nome cliente_nome FROM vendas s JOIN pessoas p ON p.id=s.cliente_id WHERE s.veiculo_id=? AND s.status='concluida'").get(v.id);
     res.json({
       compra: { valor: v.valor_compra, forma: v.forma_pagamento_compra, pago: !!v.compra_pago, fornecedor: nomePessoa(v.fornecedor_id), origem: v.origem, lancamentos: compra },

@@ -52,7 +52,7 @@ export async function nova(view, { params }) {
       <section class="card"><h2>Veículo e cliente</h2><div class="form-grid">
         <label class="c12">Veículo<select name="veiculo_id" required><option value="">Selecione o veículo…</option>
           ${veics.map((v) => `<option value="${v.id}" ${pre && pre.id === v.id ? 'selected' : ''}>${esc(vdesc(v))} · ${v.ano_mod || ''} · ${esc(v.placa || 'sem placa')} · ${brl(v.preco_venda)}</option>`).join('')}</select></label>
-        <div class="c12" id="vinfo"></div>
+        <div class="c12" id="vinfo"></div><div class="c12" id="vtroco"></div>
         <div class="c8" id="cli"></div>
         ${selectField('Vendedor', 'vendedor_id', vendedores.map((u) => [u.id, u.nome]), state.user.id, { cls: 'c4' })}
         ${field('Data da venda', 'data_venda', today(), { type: 'date', cls: 'c4' })}
@@ -73,6 +73,18 @@ export async function nova(view, { params }) {
           ${selectField('Categoria', 't_categoria', CATEG, 'carro', { cls: 'c3' })}${field('Marca', 't_marca', '', { cls: 'c3' })}${field('Modelo', 't_modelo', '', { cls: 'c3' })}${field('Versão', 't_versao', '', { cls: 'c3' })}
           ${field('Ano fab.', 't_ano_fab', '', { type: 'number', cls: 'c2' })}${field('Ano mod.', 't_ano_mod', '', { type: 'number', cls: 'c2' })}${field('Placa', 't_placa', '', { cls: 'c2' })}${field('Cor', 't_cor', '', { cls: 'c2' })}${field('KM', 't_km', '', { type: 'number', cls: 'c2' })}${field('Chassi', 't_chassi', '', { cls: 'c2' })}
           ${field('RENAVAM', 't_renavam', '', { cls: 'c3' })}
+        </div>
+        <div id="troco-box" hidden>
+          <p class="form-sec" style="margin-top:18px">Diferença a devolver ao cliente</p>
+          <p class="muted" id="troco-txt" style="margin:-4px 0 10px"></p>
+          <div class="form-grid">
+            ${moneyField('Pago ao cliente agora', 'tr_pago_agora', '', { cls: 'c4' })}
+            ${field('Data do pagamento', 'tr_data_pago', today(), { type: 'date', cls: 'c4' })}
+            ${selectField('Forma', 'tr_forma', { pix: 'PIX', transferencia: 'Transferência', dinheiro: 'Dinheiro', cheque: 'Cheque', outro: 'Outro' }, 'pix', { cls: 'c4' })}
+            <div class="c12 kv" style="margin:2px 0 0"><span>Saldo a pagar depois</span><strong id="troco-saldo">R$ 0,00</strong></div>
+            <label class="check c6" data-saldo><input type="checkbox" name="tr_ao_vender" checked> Pagar o saldo quando o veículo da troca for vendido</label>
+            ${field('Previsão de pagamento', 'tr_vencimento', (() => { const d = new Date(); d.setDate(d.getDate() + 60); return d.toISOString().slice(0, 10); })(), { cls: 'c6', type: 'date', attrs: 'data-saldo', hint: 'Quando o veículo for vendido, a conta passa a vencer na data da venda.' })}
+          </div>
         </div></section>
     </div>
     <aside class="stack">
@@ -123,8 +135,23 @@ export async function nova(view, { params }) {
     const soma = pags().reduce((a, p) => a + (p.valor || 0), 0);
     f.querySelector('#soma').textContent = brl(soma);
     const dif = valor - soma;
-    f.querySelector('#dif').innerHTML = Math.abs(dif) < 0.01 ? '<span class="pos">Pagamentos conferem com o valor da venda.</span>' : `<span class="neg">${dif > 0 ? 'Faltam' : 'Sobram'} ${brl(Math.abs(dif))} para fechar o valor da venda.</span>`;
-    f.querySelector('#troca-box').hidden = !pags().some((p) => p.forma === 'troca');
+    const trocaP = pags().find((p) => p.forma === 'troca');
+    const troco = trocaP && dif < -0.009 && Math.abs(soma - trocaP.valor) < 0.01 ? Math.round(-dif * 100) / 100 : 0; // só a troca, maior que a venda
+    f.querySelector('#dif').innerHTML = Math.abs(dif) < 0.01 ? '<span class="pos">Pagamentos conferem com o valor da venda.</span>'
+      : troco ? `<span class="pos">A troca quita a venda e sobram ${brl(troco)} a devolver ao cliente (veja no quadro da troca).</span>`
+        : `<span class="neg">${dif > 0 ? 'Faltam' : 'Sobram'} ${brl(Math.abs(dif))} para fechar o valor da venda.${dif < 0 && trocaP ? ' Se a troca vale mais que a venda, deixe só ela nas formas de pagamento.' : ''}</span>`;
+    f.querySelector('#troca-box').hidden = !trocaP;
+    const tb = f.querySelector('#troco-box');
+    tb.hidden = !troco;
+    tb.dataset.troco = troco;
+    if (troco) {
+      const agoraEl = f.querySelector('[name=tr_pago_agora]');
+      const agora = Math.min(parseMoney(agoraEl.value), troco);
+      const saldo = Math.round((troco - agora) * 100) / 100;
+      f.querySelector('#troco-txt').innerHTML = `Troca de ${brl(trocaP.valor)} numa venda de ${brl(valor)}: a loja deve <strong>${brl(troco)}</strong> ao cliente. Informe quanto já foi pago; o resto fica em contas a pagar.`;
+      f.querySelector('#troco-saldo').textContent = brl(saldo);
+      f.querySelectorAll('[data-saldo]').forEach((x) => { (x.closest('label') || x).hidden = saldo < 0.01; });
+    }
     resumo();
   }
   function resumo() {
@@ -149,7 +176,15 @@ export async function nova(view, { params }) {
     if (u && u.comissao_pct) f.querySelector('[name=comissao_valor]').value = moneyInput((parseMoney(valorEl.value) * u.comissao_pct) / 100);
     resumo();
   };
-  vSel.onchange = () => { const v = veics.find((x) => String(x.id) === vSel.value); if (v && v.preco_venda) valorEl.value = moneyInput(v.preco_venda); autoComissao(); update(); };
+  const avisoTroco = async () => {
+    const box = f.querySelector('#vtroco'); box.innerHTML = '';
+    if (!vSel.value) return;
+    try {
+      const pend = await get(`/vendas/troco-pendente/${vSel.value}`);
+      if (pend.length) box.innerHTML = `<div class="alert" style="margin:10px 0 0"><strong>Saldo de troca a pagar:</strong> ${pend.map((l) => `${brl(l.valor)} a ${esc(l.pessoa || 'antigo dono')}`).join(', ')}. Este veículo entrou numa troca com troco; ao salvar esta venda, a conta passa a vencer na data da venda (Contas a pagar).</div>`;
+    } catch (e) { /* aviso opcional */ }
+  };
+  vSel.onchange = () => { const v = veics.find((x) => String(x.id) === vSel.value); if (v && v.preco_venda) valorEl.value = moneyInput(v.preco_venda); autoComissao(); update(); avisoTroco(); };
   vendSel.onchange = autoComissao;
   valorEl.addEventListener('input', () => { update(); });
   valorEl.addEventListener('change', autoComissao);
@@ -175,16 +210,20 @@ export async function nova(view, { params }) {
     },
   });
   pagRow({ forma: 'pix', valor: pre ? pre.preco_venda : '' });
-  if (pre) autoComissao();
+  f.querySelectorAll('#troco-box input').forEach((x) => x.addEventListener('input', update));
+  if (pre) { autoComissao(); avisoTroco(); }
 
   f.onsubmit = async (e) => {
     e.preventDefault();
     const d = formData(f);
     const troca = {};
     Object.keys(d).filter((k) => k.startsWith('t_')).forEach((k) => { troca[k.slice(2)] = d[k]; delete d[k]; });
+    const troco = {};
+    Object.keys(d).filter((k) => k.startsWith('tr_')).forEach((k) => { troco[k.slice(3)] = d[k]; delete d[k]; });
+    troco.ao_vender = !!troco.ao_vender;
     ['forma', 'valor', 'vencimento', 'pago', 'descricao'].forEach((k) => delete d[k]);
     if (!d.cliente_id) { fail(new Error('Escolha o cliente na lista (digite o nome e clique nele) ou cadastre com o +.')); f.querySelector('#cli [role=combobox]').focus(); return; }
-    const body = { ...d, pagamentos: pags(), troca };
+    const body = { ...d, pagamentos: pags(), troca, troco };
     const btn = f.querySelector('[type=submit]');
     btn.disabled = true;
     try {
@@ -214,9 +253,16 @@ export async function detail(view, { id, params }) {
           { label: 'Forma', html: (p) => esc(FORMAS[p.forma] || p.forma) + (p.descricao ? `<div class="t2">${esc(p.descricao)}</div>` : '') },
           { label: 'Vencimento', html: (p) => dt(p.vencimento) },
           { label: 'Situação', html: (p) => (p.forma === 'troca' ? pill('Veículo recebido', 'info') : p.pago ? pill('Recebido', 'ok') : pill('A receber', 'warn')) },
-          { label: 'Valor', num: true, html: (p) => brl(p.valor) }], s.pagamentos, { foot: ['Total', '', '', brl(s.valor_venda)] })}
+          { label: 'Valor', num: true, html: (p) => brl(p.valor) }], s.pagamentos, { foot: s.troco_valor > 0 ? ['Total da venda', '', `troco de ${brl(s.troco_valor)} ao cliente`, brl(s.valor_venda)] : ['Total', '', '', brl(s.valor_venda)] })}
           ${can('financeiro') ? '<p class="small" style="margin:12px 0 0">Recebimentos pendentes são baixados em Contas a pagar e receber.</p>' : ''}</section>
         ${s.troca ? `<section class="card"><h2>Veículo recebido na troca</h2><div class="kv"><span>${esc(vdesc(s.troca))} · ${s.troca.ano_mod || ''} · ${esc(s.troca.placa || '')}</span><strong>${brl(s.valor_troca)}</strong></div>
+          ${s.troco_valor > 0 ? `<div class="kv"><span>Quita esta venda</span><strong>${brl(s.valor_troca - s.troco_valor)}</strong></div>
+          <div class="kv total"><span>Diferença devolvida ao cliente</span><strong>${brl(s.troco_valor)}</strong></div>
+          ${table([{ label: 'Pagamento ao cliente', html: (l) => esc(l.pagar_ao_vender && l.status === 'pendente' ? 'Saldo · quando o veículo da troca for vendido' : l.status === 'pago' ? 'Pago' : 'Saldo') },
+            { label: 'Data', html: (l) => dt(l.status === 'pago' ? l.data_pagamento : l.vencimento) + (l.status === 'pendente' && l.pagar_ao_vender ? '<div class="t2">previsão</div>' : '') },
+            { label: 'Situação', html: (l) => (l.status === 'pago' ? pill('Pago', 'ok') : l.status === 'cancelado' ? pill('Cancelado', 'bad') : pill('A pagar', 'warn')) },
+            { label: 'Valor', num: true, html: (l) => brl(l.valor) }], s.troco)}
+          ${can('financeiro') ? '<p class="small" style="margin:10px 0 0">O saldo é pago em Contas a pagar e receber.</p>' : ''}` : ''}
           <a class="linkbtn" href="#/veiculo/${s.troca.id}">Abrir no estoque</a></section>` : ''}
         <section class="card"><div class="card-h"><h2>Documentos</h2></div>${table([{ label: 'Documento', key: 'titulo' }, { label: 'Criado', html: (d) => dth(d.criado_em) },
           { label: 'Situação', html: (d) => (d.assinado_em ? pill('Assinado', 'ok') : d.status === 'enviado' ? pill('Aguardando assinatura', 'warn') : pill('Gerado')) }], s.documentos, { onRow: true, empty: 'Nenhum documento gerado ainda.' })}</section>
@@ -277,11 +323,12 @@ export async function editar(view, { id }) {
         <div class="c8" id="cli"></div>
         ${selectField('Vendedor', 'vendedor_id', vendedores.map((u) => [u.id, u.nome]), s.vendedor_id, { cls: 'c4' })}
         ${field('Data da venda', 'data_venda', s.data_venda, { type: 'date', cls: 'c4' })}
-        ${moneyField('Valor da venda', 'valor_venda', s.valor_venda, { cls: 'c4', attrs: `required ${notaTrava ? 'readonly title="Travado pela NF-e"' : ''}` })}
+        ${moneyField('Valor da venda', 'valor_venda', s.valor_venda, { cls: 'c4', attrs: `required ${notaTrava ? 'readonly title="Travado pela NF-e"' : s.troco_valor > 0 ? 'readonly title="Venda com troco ao cliente"' : ''}` })}
         ${field('Garantia (dias)', 'garantia_dias', s.garantia_dias, { type: 'number', cls: 'c4', attrs: 'min="0"' })}
         <p class="hint c12">Veículo vendido não muda pela edição. Se o veículo estiver errado, cancele a venda e lance de novo.</p>
       </div></section>
-      <section class="card"><div class="card-h"><h2>Formas de pagamento</h2><button type="button" class="btn sm ghost" id="add-p">${icon('plus')}Adicionar</button></div>
+      <section class="card"><div class="card-h"><h2>Formas de pagamento</h2>${s.troco_valor > 0 ? '' : `<button type="button" class="btn sm ghost" id="add-p">${icon('plus')}Adicionar</button>`}</div>
+        ${s.troco_valor > 0 ? `<p class="small" style="margin:-4px 0 8px">A troca vale mais que a venda e há ${brl(s.troco_valor)} de troco ao cliente: valor da venda e da troca ficam travados. Para mudar, cancele a venda e lance de novo.</p>` : ''}
         <p class="small muted" style="margin:-4px 0 8px">Pagamentos já recebidos ficam travados (forma e valor). Para mudá-los, estorne o recebimento em Financeiro.</p>
         <div id="pags"></div>
         <div class="kv total" style="margin-top:12px"><span>Soma dos pagamentos</span><strong id="soma">R$ 0,00</strong></div>
@@ -310,7 +357,7 @@ export async function editar(view, { id }) {
     const formaHtml = travado || troca
       ? `<label class="c3">Forma<input value="${esc(FORMAS[p.forma] || p.forma)}" readonly><input type="hidden" name="forma" value="${esc(p.forma)}"></label>`
       : selectField('Forma', 'forma', FORMAS_NOVAS, p.forma || 'pix', { cls: 'c3' });
-    const valorRO = travado || (troca && t.troca_vendida);
+    const valorRO = travado || (troca && (t.troca_vendida || s.troco_valor > 0));
     div.innerHTML = `${formaHtml}
       ${moneyField('Valor', 'valor', p.valor, { cls: 'c3', attrs: valorRO ? `readonly title="${troca ? 'O veículo da troca já foi vendido' : 'Já recebido'}"` : '' })}
       ${field('Vencimento', 'vencimento', p.vencimento || f.querySelector('[name=data_venda]').value, { type: 'date', cls: 'c3', attrs: travado ? 'readonly' : '' })}
@@ -325,12 +372,12 @@ export async function editar(view, { id }) {
   function update() {
     const soma = pags().reduce((a, p) => a + (p.valor || 0), 0);
     f.querySelector('#soma').textContent = brl(soma);
-    const dif = parseMoney(valorEl.value) - soma;
-    f.querySelector('#dif').innerHTML = Math.abs(dif) < 0.01 ? '<span class="pos">Pagamentos conferem com o valor da venda.</span>' : `<span class="neg">${dif > 0 ? 'Faltam' : 'Sobram'} ${brl(Math.abs(dif))} para fechar o valor da venda.</span>`;
+    const dif = parseMoney(valorEl.value) - soma + (s.troco_valor || 0);
+    f.querySelector('#dif').innerHTML = Math.abs(dif) < 0.01 && s.troco_valor > 0 ? `<span class="pos">A troca quita a venda; ${brl(s.troco_valor)} são devolvidos ao cliente.</span>` : Math.abs(dif) < 0.01 ? '<span class="pos">Pagamentos conferem com o valor da venda.</span>' : `<span class="neg">${dif > 0 ? 'Faltam' : 'Sobram'} ${brl(Math.abs(dif))} para fechar o valor da venda.</span>`;
   }
   s.pagamentos.forEach((p) => pagRow({ ...p, pago: !!p.pago }));
   valorEl.addEventListener('input', update);
-  f.querySelector('#add-p').onclick = () => { const falta = parseMoney(valorEl.value) - pags().reduce((a, p) => a + (p.valor || 0), 0); pagRow({ valor: falta > 0 ? falta : '', pago: false }); };
+  if (f.querySelector('#add-p')) f.querySelector('#add-p').onclick = () => { const falta = parseMoney(valorEl.value) - pags().reduce((a, p) => a + (p.valor || 0), 0); pagRow({ valor: falta > 0 ? falta : '', pago: false }); };
   f.onsubmit = async (e) => {
     e.preventDefault();
     const d = formData(f);

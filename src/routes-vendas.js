@@ -90,9 +90,16 @@ module.exports = function (api, can) {
     s.troca = s.veiculo_troca_id ? db.prepare('SELECT id,marca,modelo,versao,placa,ano_mod,valor_compra FROM veiculos WHERE id=?').get(s.veiculo_troca_id) : null;
     s.documentos = db.prepare('SELECT id,titulo,tipo,status,criado_em,assinado_em FROM documentos WHERE venda_id=? ORDER BY id DESC').all(s.id);
     s.lancamentos = db.prepare('SELECT id,tipo,descricao,valor,vencimento,status FROM lancamentos WHERE venda_id=? ORDER BY vencimento').all(s.id);
+    s.troco = s.troco_valor > 0 ? db.prepare("SELECT id,descricao,valor,vencimento,data_pagamento,status,pagar_ao_vender FROM lancamentos WHERE venda_id=? AND tipo='saida' AND categoria='Compra de veículos' ORDER BY id").all(s.id) : [];
     if (req.user.perms.includes('custos')) s.lucro = s.valor_venda - s.veiculo.custo_total - (s.comissao_valor || 0);
     else { delete s.veiculo.valor_compra; delete s.veiculo.custo_total; delete s.veiculo.custos_total; delete s.veiculo.margem; }
     res.json(s);
+  });
+
+  // saldo de troca ainda devido ao antigo dono, a pagar quando este veículo for vendido
+  api.get('/vendas/troco-pendente/:veiculo', can('vendas'), (req, res) => {
+    res.json(db.prepare(`SELECT l.id, l.valor, l.vencimento, p.nome pessoa FROM lancamentos l LEFT JOIN pessoas p ON p.id=l.pessoa_id
+      WHERE l.veiculo_id=? AND l.pagar_ao_vender=1 AND l.status='pendente' ORDER BY l.id`).all(req.params.veiculo));
   });
 
   api.post('/vendas', can('vendas'), (req, res) => {
@@ -104,11 +111,25 @@ module.exports = function (api, can) {
     const valor = Number(b.valor_venda);
     if (!(valor > 0)) throw bad('Informe o valor da venda.');
     const pags = (b.pagamentos || []).filter((x) => Number(x.valor) > 0);
-    const soma = pags.reduce((a, x) => a + Number(x.valor), 0);
-    if (Math.abs(soma - valor) > 0.009) throw bad(`A soma das formas de pagamento (${brl(soma)}) precisa ser igual ao valor da venda (${brl(valor)}).`);
+    const soma = r2(pags.reduce((a, x) => a + Number(x.valor), 0));
     const troca = pags.find((x) => x.forma === 'troca');
+    if (pags.filter((x) => x.forma === 'troca').length > 1) throw bad('Lance só um veículo na troca por venda.');
+    // troca que vale mais que a venda: a sobra é o troco a devolver ao cliente
+    const troco = r2(soma - valor);
+    if (troco > 0.009) {
+      if (!troca) throw bad(`A soma das formas de pagamento (${brl(soma)}) passou do valor da venda (${brl(valor)}).`);
+      if (r2(soma - Number(troca.valor)) > 0.009) throw bad('Quando o veículo da troca vale mais que a venda, ele paga a venda inteira: tire as outras formas de pagamento. A diferença é devolvida ao cliente.');
+    } else if (Math.abs(troco) > 0.009) throw bad(`A soma das formas de pagamento (${brl(soma)}) precisa ser igual ao valor da venda (${brl(valor)}).`);
     if (troca && !(b.troca && b.troca.marca && b.troca.modelo)) throw bad('Informe marca e modelo do veículo recebido na troca.');
     const data = b.data_venda || today();
+    const tr = b.troco || {};
+    const trocoAgora = troco > 0.009 ? r2(tr.pago_agora) : 0;
+    const trocoDepois = troco > 0.009 ? r2(troco - trocoAgora) : 0;
+    if (troco > 0.009) {
+      if (trocoAgora < 0 || trocoAgora - troco > 0.009) throw bad(`O valor pago agora ao cliente precisa ficar entre R$ 0,00 e a diferença da troca (${brl(troco)}).`);
+      if (trocoAgora > 0.009 && !dataOk(tr.data_pago || data)) throw bad('Data do pagamento do troco inválida.');
+      if (trocoDepois > 0.009 && !dataOk(tr.vencimento)) throw bad(tr.ao_vender ? 'Informe a previsão de pagamento do saldo ao cliente.' : 'Informe o vencimento do saldo a pagar ao cliente.');
+    }
     const conta = { id: require('./db').contaPadrao() };
 
     const id = db.transaction(() => {
@@ -119,8 +140,8 @@ module.exports = function (api, can) {
           VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,'troca',?,1,'preparacao')`)
           .run(t.categoria || 'carro', t.marca, t.modelo, t.versao || null, t.ano_fab || null, t.ano_mod || null, t.placa || null, t.renavam || null, t.chassi || null, t.cor || null, t.km || null, t.combustivel || null, t.cambio || null, data, b.cliente_id, Number(troca.valor)).lastInsertRowid;
       }
-      const vid = db.prepare(`INSERT INTO vendas(veiculo_id,cliente_id,vendedor_id,data_venda,valor_venda,valor_troca,veiculo_troca_id,financeira,comissao_valor,garantia_dias,observacoes)
-        VALUES (?,?,?,?,?,?,?,?,?,?,?)`).run(v.id, b.cliente_id, b.vendedor_id || req.user.id, data, valor, troca ? Number(troca.valor) : 0, trocaId, b.financeira || null, Number(b.comissao_valor) || 0, b.garantia_dias ?? 90, b.observacoes || null).lastInsertRowid;
+      const vid = db.prepare(`INSERT INTO vendas(veiculo_id,cliente_id,vendedor_id,data_venda,valor_venda,valor_troca,veiculo_troca_id,financeira,comissao_valor,garantia_dias,observacoes,troco_valor)
+        VALUES (?,?,?,?,?,?,?,?,?,?,?,?)`).run(v.id, b.cliente_id, b.vendedor_id || req.user.id, data, valor, troca ? Number(troca.valor) : 0, trocaId, b.financeira || null, Number(b.comissao_valor) || 0, b.garantia_dias ?? 90, b.observacoes || null, troco > 0.009 ? troco : 0).lastInsertRowid;
       const insP = db.prepare('INSERT INTO venda_pagamentos(venda_id,forma,valor,vencimento,pago,descricao,lancamento_id) VALUES (?,?,?,?,?,?,?)');
       const insL = db.prepare(`INSERT INTO lancamentos(tipo,descricao,categoria,valor,vencimento,data_pagamento,status,conta_id,forma,veiculo_id,venda_id,pessoa_id,criado_por)
         VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?)`);
@@ -132,6 +153,24 @@ module.exports = function (api, can) {
         const lid = pg.forma === 'troca' ? null : insL.run('entrada', descLanc(label, pg), 'Venda de veículos', Number(pg.valor), venc, pago ? venc : null, pago ? 'pago' : 'pendente', conta && conta.id, pg.forma, v.id, vid, b.cliente_id, req.user.id).lastInsertRowid;
         insP.run(vid, pg.forma, Number(pg.valor), venc, pago, pg.descricao || null, lid);
       }
+      // troco da troca: parte da compra do veículo recebido, paga ao cliente (agora e/ou depois)
+      if (troco > 0.009) {
+        const t = db.prepare('SELECT * FROM veiculos WHERE id=?').get(trocaId);
+        const tl = `${descVeiculo(t)}${t.placa ? ' (' + t.placa + ')' : ''}`;
+        const insT = db.prepare(`INSERT INTO lancamentos(tipo,descricao,categoria,valor,vencimento,data_pagamento,status,conta_id,forma,veiculo_id,venda_id,pessoa_id,criado_por,observacoes,pagar_ao_vender)
+          VALUES ('saida',?,'Compra de veículos',?,?,?,?,?,?,?,?,?,?,?,?)`);
+        if (trocoAgora > 0.009) {
+          const dp = tr.data_pago || data;
+          insT.run(`Troco da troca ao cliente – ${tl}`, trocoAgora, dp, dp, 'pago', conta && conta.id, tr.forma || 'pix', trocaId, vid, b.cliente_id, req.user.id, `Diferença da troca na venda nº ${vid} (${label}).`, 0);
+        }
+        if (trocoDepois > 0.009) {
+          insT.run(`Saldo da troca a pagar ao cliente – ${tl}`, trocoDepois, tr.vencimento, null, 'pendente', conta && conta.id, null, trocaId, vid, b.cliente_id, req.user.id,
+            `Diferença da troca na venda nº ${vid} (${label}).${tr.ao_vender ? ` Pagar quando o ${descVeiculo(t)} for vendido.` : ''}`, tr.ao_vender ? 1 : 0);
+          db.prepare('UPDATE veiculos SET compra_pago=0 WHERE id=?').run(trocaId);
+        }
+      }
+      // este veículo tinha saldo de troca a pagar "quando for vendido": a conta passa a vencer hoje
+      db.prepare("UPDATE lancamentos SET vencimento=? WHERE veiculo_id=? AND pagar_ao_vender=1 AND status='pendente'").run(data, v.id);
       // consignado/intermediação: o valor combinado com o dono vira conta a pagar (repasse), ligada à venda
       if (['consignado', 'intermediacao'].includes(v.origem) && v.valor_compra > 0) {
         insL.run('saida', `Repasse ao dono – ${label}`, 'Repasse a consignante', Number(v.valor_compra), data, null, 'pendente', conta && conta.id, null, v.id, vid, v.fornecedor_id || null, req.user.id);
@@ -187,6 +226,8 @@ module.exports = function (api, can) {
         ? `Esta venda tem a NF-e nº ${tv.nota.numero} aprovada com o cliente e o valor atuais. Cancele a nota em Fiscal → NF-e, corrija a venda e emita de novo.`
         : 'Esta venda tem uma NF-e em processamento. Aguarde o resultado antes de mudar cliente ou valor.');
     }
+    const troco = r2(s.troco_valor || 0);
+    if (troco > 0 && Math.abs(novo.valor_venda - s.valor_venda) > 0.009) throw bad('Nesta venda a troca passou do valor e há troco ao cliente: o valor da venda não muda pela edição. Para mudar, cancele a venda e lance de novo.');
     if (tv.comissao_paga && Math.abs(novo.comissao_valor - (tv.comissao.valor || 0)) > 0.009) throw bad('A comissão desta venda já foi paga e não pode mudar de valor. Para corrigir, estorne o pagamento em Financeiro.');
 
     // formas de pagamento
@@ -212,6 +253,7 @@ module.exports = function (api, can) {
       if (a.forma === 'troca') {
         if (!e || e.forma !== 'troca') throw bad('O veículo recebido na troca não pode ser removido pela edição. Para desfazer a troca, cancele a venda.');
         if (tv.troca_vendida && Math.abs(e.valor - a.valor) > 0.009) throw bad('O veículo da troca já foi vendido: o valor da troca não pode mudar.');
+        if (troco > 0 && Math.abs(e.valor - a.valor) > 0.009) throw bad('Nesta venda há troco ao cliente: o valor da troca não muda pela edição. Para mudar, cancele a venda e lance de novo.');
       }
     }
     for (const e of enviados) {
@@ -220,7 +262,8 @@ module.exports = function (api, can) {
     }
     for (const e of enviados) if (e.id && porId.get(e.id).recebido) e.pago = true; // desfazer recebimento é pelo Financeiro (estorno)
     const soma = r2(enviados.reduce((t, p) => t + p.valor, 0));
-    if (Math.abs(soma - novo.valor_venda) > 0.009) throw bad(`A soma das formas de pagamento (${brl(soma)}) precisa ser igual ao valor da venda (${brl(novo.valor_venda)}).`);
+    if (troco > 0 && enviados.some((p) => p.forma !== 'troca')) throw bad('Nesta venda a troca paga a venda inteira (há troco ao cliente): não dá para incluir outras formas de pagamento.');
+    if (Math.abs(soma - troco - novo.valor_venda) > 0.009) throw bad(`A soma das formas de pagamento (${brl(soma)}) precisa ser igual ao valor da venda (${brl(novo.valor_venda)}).`);
 
     // o que mudou (para o histórico)
     const alt = [];
@@ -247,6 +290,7 @@ module.exports = function (api, can) {
       db.prepare('UPDATE vendas SET cliente_id=?, vendedor_id=?, data_venda=?, valor_venda=?, garantia_dias=?, financeira=?, comissao_valor=?, observacoes=? WHERE id=?')
         .run(novo.cliente_id, novo.vendedor_id, novo.data_venda, novo.valor_venda, novo.garantia_dias, novo.financeira, novo.comissao_valor, novo.observacoes, s.id);
       db.prepare('UPDATE veiculos SET data_venda=? WHERE id=?').run(novo.data_venda, s.veiculo_id);
+      if (troco > 0) db.prepare("UPDATE lancamentos SET pessoa_id=? WHERE venda_id=? AND tipo='saida' AND categoria='Compra de veículos'").run(novo.cliente_id, s.id);
       const insL = db.prepare(`INSERT INTO lancamentos(tipo,descricao,categoria,valor,vencimento,data_pagamento,status,conta_id,forma,veiculo_id,venda_id,pessoa_id,criado_por) VALUES ('entrada',?,'Venda de veículos',?,?,?,?,?,?,?,?,?,?)`);
       for (const a of atuais) {
         const e = enviados.find((x) => x.id === a.id);
