@@ -400,3 +400,13 @@ input.imp-mark,select.imp-mark,textarea.imp-mark{background:#f2fbf5;border-color
 .pp-foot{display:flex;align-items:center;justify-content:flex-start;color:var(--ink);gap:8px;width:100%;border:0;border-top:1px solid var(--line-card);background:var(--surface);padding:11px 14px;font-size:13.5px;font-weight:600;text-align:left;cursor:pointer}
 .pp-foot:hover{background:var(--chip)}
 .pp-foot svg,.pp-av svg{width:16px;height:16px;flex:none;stroke:currentColor;fill:none;stroke-width:1.8;stroke-linecap:round;stroke-linejoin:round}
+/* extrato do troco da troca */
+.ext{display:flex;flex-direction:column;font-size:14px}
+.ext-l{display:flex;justify-content:space-between;align-items:flex-start;gap:12px;padding:9px 0;border-bottom:1px solid var(--line-card)}
+.ext-l>span{display:flex;flex-direction:column;gap:3px;color:var(--muted)}
+.ext-l>span small{font-size:12.5px;font-weight:400;color:var(--muted);line-height:1.45}
+.ext-l>strong{white-space:nowrap;font-variant-numeric:tabular-nums}
+.ext-l.sub{border-top:1px solid var(--ink)}.ext-l.sub>span{color:var(--ink);font-weight:600}
+.ext-l.fim{border-top:2px solid var(--ink);border-bottom:0;margin-top:2px;padding-top:12px}
+.ext-l.fim>span{color:var(--ink);font-weight:700;font-size:15px}.ext-l.fim>span .pill{margin-left:6px;vertical-align:1px}
+.ext-l.fim>strong{font-size:18px}.ext-l.fim.warn>strong{color:var(--warn)}.ext-l.fim.ok>strong{color:var(--ok)}
