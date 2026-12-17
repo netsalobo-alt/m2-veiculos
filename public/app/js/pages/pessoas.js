@@ -1,4 +1,4 @@
-import { get, post, put, del, esc, brl, dt, modal, confirmDlg, toast, fail, field, selectField, areaField, table, bindRows, statusVeic, icon } from '../core.js';
+import { api, get, post, put, del, esc, brl, dt, modal, confirmDlg, toast, fail, field, selectField, areaField, table, bindRows, statusVeic, icon } from '../core.js';
 import { setCrumbs } from '../main.js';
 
 const UFS = ['', 'AC', 'AL', 'AP', 'AM', 'BA', 'CE', 'DF', 'ES', 'GO', 'MA', 'MT', 'MS', 'MG', 'PA', 'PB', 'PR', 'PE', 'PI', 'RJ', 'RN', 'RS', 'RO', 'RR', 'SC', 'SP', 'SE', 'TO'];
@@ -7,7 +7,18 @@ export function pessoaForm(p, onSaved) {
   p = p || {};
   modal({
     title: p.id ? 'Editar cadastro' : 'Novo cliente / fornecedor', size: 'xwide',
-    body: `<div class="form-grid">
+    body: `<div class="imp-bar">
+      <div><strong>${icon('doc')} Preencher a partir de um documento</strong><span>A IA lê e preenche o formulário; você confere e salva.</span></div>
+      <div class="menu-wrap"><button type="button" class="btn ghost" data-imp-btn aria-haspopup="true" aria-expanded="false">Importar documento ▾</button>
+        <div class="menu-pop" data-imp-menu hidden role="menu">
+          <button type="button" role="menuitem" data-imp="cnh"><strong>CNH</strong><span>Pessoa física · PDF da CNH digital ou foto</span></button>
+          <button type="button" role="menuitem" data-imp="rg"><strong>RG / identidade</strong><span>Pessoa física · pode enviar frente e verso juntos</span></button>
+          <button type="button" role="menuitem" data-imp="cnpj"><strong>Cartão CNPJ</strong><span>Empresa · PDF do comprovante da Receita</span></button>
+        </div></div>
+      <input type="file" data-imp-file hidden accept="application/pdf,image/jpeg,image/png,image/webp">
+    </div>
+    <div data-imp-res></div>
+    <div class="form-grid">
       ${selectField('Tipo', 'tipo_pessoa', { PF: 'Pessoa física', PJ: 'Pessoa jurídica' }, p.tipo_pessoa || 'PF', { cls: 'c3' })}
       ${field('Nome completo / razão social', 'nome', p.nome, { cls: 'c6', attrs: 'required' })}
       ${field('CPF / CNPJ', 'cpf_cnpj', p.cpf_cnpj, { cls: 'c3', attrs: 'inputmode="numeric"' })}
@@ -27,7 +38,8 @@ export function pessoaForm(p, onSaved) {
       ${selectField('UF', 'uf', UFS, p.uf, { cls: 'c3' })}
       ${areaField('Observações', 'observacoes', p.observacoes, { rows: 2 })}
     </div>`,
-    onOpen: (d) => {
+    onOpen: (d, close) => {
+      importarDocumento(d, close, onSaved);
       // busca CEP (ViaCEP)
       d.querySelector('[data-cep]').addEventListener('change', async (e) => {
         const cep = e.target.value.replace(/\D/g, '');
@@ -47,6 +59,51 @@ export function pessoaForm(p, onSaved) {
       if (onSaved) onSaved(id);
     },
   });
+}
+
+// Importar documento (CNH, RG ou cartão CNPJ) lido por IA: preenche o formulário para o usuário conferir e salvar.
+function importarDocumento(d, close, onSaved) {
+  const btn = d.querySelector('[data-imp-btn]'), menu = d.querySelector('[data-imp-menu]'), arq = d.querySelector('[data-imp-file]'), out = d.querySelector('[data-imp-res]');
+  const fecha = () => { menu.hidden = true; btn.setAttribute('aria-expanded', 'false'); };
+  btn.onclick = (e) => { e.stopPropagation(); menu.hidden = !menu.hidden; btn.setAttribute('aria-expanded', String(!menu.hidden)); };
+  d.addEventListener('click', (e) => { if (!e.target.closest('.menu-wrap')) fecha(); });
+  menu.querySelectorAll('[data-imp]').forEach((b) => (b.onclick = () => { fecha(); arq.multiple = b.dataset.imp === 'rg'; arq.value = ''; arq.click(); }));
+  arq.onchange = async () => {
+    const files = [...arq.files].slice(0, 2); if (!files.length) return;
+    out.innerHTML = '<div class="alert info-alert">Lendo o documento com IA… isso leva alguns segundos.</div>';
+    btn.disabled = true;
+    const fd = new FormData(); files.forEach((f) => fd.append('arquivo', f));
+    try { aplicar(d, await api('/pessoas/importar', { method: 'POST', body: fd }), out, close, onSaved); } catch (e) { out.innerHTML = ''; fail(e); }
+    btn.disabled = false;
+  };
+}
+
+function aplicar(d, r, out, close, onSaved) {
+  const f = d.querySelector('form');
+  const c = r.campos;
+  const marcados = [];
+  const set = (name, val) => {
+    const el = f.querySelector(`[name=${name}]`);
+    if (!el || val == null || val === '') return;
+    if (el.tagName === 'SELECT' && ![...el.options].some((o) => o.value === String(val))) return;
+    if (name === 'observacoes') { if (el.value.includes(val)) return; val = el.value.trim() ? `${el.value.trim()}\n${val}` : val; }
+    el.value = val; el.classList.add('imp-mark'); marcados.push(name);
+  };
+  f.querySelectorAll('.imp-mark').forEach((x) => x.classList.remove('imp-mark'));
+  Object.entries(c).forEach(([k, v]) => set(k, v));
+  const nomeDoc = { cnh: 'CNH', rg: 'RG', cnpj: 'cartão CNPJ' }[r.origem] || 'documento';
+  out.innerHTML = `<div class="imp-card">
+    <div><strong>${icon('doc')} Dados lidos do ${nomeDoc}</strong> · ${marcados.length} campo(s) preenchido(s), marcados em verde. Confira e clique em <b>Salvar</b>.</div>
+    ${r.existente ? `<div class="alert" style="margin:10px 0 0;background:var(--danger-soft);color:var(--danger)">Já existe um cadastro com este ${c.tipo_pessoa === 'PJ' ? 'CNPJ' : 'CPF'}: <strong>${esc(r.existente.nome)}</strong> (#${r.existente.id}).
+      ${onSaved ? '<button type="button" class="linkbtn" data-usar>Usar o cadastro existente</button>' : ''}</div>` : ''}
+    ${r.avisos.length ? `<ul class="imp-avisos">${r.avisos.map((a) => `<li>${esc(a)}</li>`).join('')}</ul>` : ''}
+  </div>`;
+  const usar = out.querySelector('[data-usar]');
+  if (usar) usar.onclick = () => { close(); onSaved(r.existente.id); };
+  // documento sem endereço: o CEP preenchido dispara a busca do endereço
+  const cep = f.querySelector('[name=cep]');
+  if (c.cep && !c.endereco) cep.dispatchEvent(new Event('change'));
+  out.scrollIntoView({ behavior: 'smooth', block: 'nearest' });
 }
 
 export async function list(view) {

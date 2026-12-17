@@ -136,6 +136,7 @@ api.put('/me/senha', (req, res) => {
 
 require('./routes-cadastros')(api, can);
 require('./importar-veiculo').rotas(api, can);
+require('./importar-pessoa').rotas(api, can);
 require('./routes-estoque')(api, can);
 require('./routes-vendas')(api, can);
 require('./routes-financeiro')(api, can);
