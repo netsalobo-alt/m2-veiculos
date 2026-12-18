@@ -221,22 +221,131 @@ module.exports = function (api, can) {
     out.veiculo = require('./recibo').CATEGORIAS; // custo de um veículo
     res.json(out);
   });
-  api.get('/lancamentos', can('financeiro'), (req, res) => {
+  // lista de lançamentos com os filtros da tela (usada pela lista e pela exportação)
+  function listarLanc(q, lim = 5000) {
     const w = ['1=1'], p = [];
-    const campo = req.query.por === 'pagamento' ? "COALESCE(l.data_pagamento,l.vencimento)" : 'l.vencimento';
-    if (req.query.de) { w.push(`${campo}>=?`); p.push(req.query.de); }
-    if (req.query.ate) { w.push(`${campo}<=?`); p.push(req.query.ate); }
-    if (req.query.tipo) { w.push('l.tipo=?'); p.push(req.query.tipo); }
-    if (req.query.status === 'vencido') { w.push("l.status='pendente' AND l.vencimento<?"); p.push(today()); }
-    else if (req.query.status) { w.push('l.status=?'); p.push(req.query.status); }
+    const campo = q.por === 'pagamento' ? "COALESCE(l.data_pagamento,l.vencimento)" : 'l.vencimento';
+    if (q.de) { w.push(`${campo}>=?`); p.push(q.de); }
+    if (q.ate) { w.push(`${campo}<=?`); p.push(q.ate); }
+    if (q.tipo) { w.push('l.tipo=?'); p.push(q.tipo); }
+    if (q.status === 'vencido') { w.push("l.status='pendente' AND l.vencimento<?"); p.push(today()); }
+    else if (q.status) { w.push('l.status=?'); p.push(q.status); }
     else w.push("l.status!='cancelado'");
-    if (req.query.conta_id) { w.push('l.conta_id=?'); p.push(req.query.conta_id); }
-    if (req.query.categoria) { w.push('l.categoria=?'); p.push(req.query.categoria); }
-    if (req.query.forma) { w.push('l.forma=?'); p.push(req.query.forma); }
+    if (q.conta_id) { w.push('l.conta_id=?'); p.push(q.conta_id); }
+    if (q.categoria) { w.push('l.categoria=?'); p.push(q.categoria); }
+    if (q.forma) { w.push('l.forma=?'); p.push(q.forma); }
     // busca na descrição, categoria e em quem recebe/paga (cliente/fornecedor, funcionário, sócio)
-    if (req.query.q) { w.push("(l.descricao LIKE ? OR IFNULL(l.categoria,'') LIKE ? OR IFNULL(p.nome,'') LIKE ? OR IFNULL(fu.nome,'') LIKE ? OR IFNULL(so.nome,'') LIKE ? OR IFNULL(ps.nome,'') LIKE ? OR IFNULL(l.documento,'') LIKE ?)"); p.push(...Array(7).fill(`%${req.query.q}%`)); }
-    res.json(db.prepare(`SELECT l.*, c.nome conta_nome, p.nome pessoa_nome, ps.nome pago_socio_nome, fu.nome funcionario_nome, so.nome socio_nome FROM lancamentos l LEFT JOIN contas c ON c.id=l.conta_id LEFT JOIN pessoas p ON p.id=l.pessoa_id LEFT JOIN socios ps ON ps.id=l.pago_socio_id LEFT JOIN funcionarios fu ON fu.id=l.funcionario_id LEFT JOIN socios so ON so.id=l.socio_id
-      WHERE ${w.join(' AND ')} ORDER BY ${campo} DESC, l.id DESC LIMIT 5000`).all(...p));
+    if (q.q) { w.push("(l.descricao LIKE ? OR IFNULL(l.categoria,'') LIKE ? OR IFNULL(p.nome,'') LIKE ? OR IFNULL(fu.nome,'') LIKE ? OR IFNULL(so.nome,'') LIKE ? OR IFNULL(ps.nome,'') LIKE ? OR IFNULL(l.documento,'') LIKE ?)"); p.push(...Array(7).fill(`%${q.q}%`)); }
+    return db.prepare(`SELECT l.*, c.nome conta_nome, p.nome pessoa_nome, p.cpf_cnpj pessoa_doc, ps.nome pago_socio_nome, fu.nome funcionario_nome, so.nome socio_nome,
+        TRIM(IFNULL(v.marca,'')||' '||IFNULL(v.modelo,'')||' '||IFNULL(v.versao,'')) veiculo_nome, v.placa veiculo_placa
+      FROM lancamentos l LEFT JOIN contas c ON c.id=l.conta_id LEFT JOIN pessoas p ON p.id=l.pessoa_id LEFT JOIN socios ps ON ps.id=l.pago_socio_id LEFT JOIN funcionarios fu ON fu.id=l.funcionario_id LEFT JOIN socios so ON so.id=l.socio_id
+        LEFT JOIN veiculos v ON v.id=l.veiculo_id
+      WHERE ${w.join(' AND ')} ORDER BY ${campo} DESC, l.id DESC LIMIT ${lim}`).all(...p);
+  }
+  api.get('/lancamentos', can('financeiro'), (req, res) => res.json(listarLanc(req.query)));
+
+  // exportar para Excel (.xlsx) o que está filtrado na tela: um modelo para a pagar e outro para a receber
+  api.get('/lancamentos/exportar', can('financeiro'), async (req, res) => {
+    const ExcelJS = require('exceljs');
+    const hoje = today();
+    let rows = listarLanc(req.query, 50000);
+    const sit = (l) => (l.status === 'pago' ? (l.tipo === 'entrada' ? 'Recebido' : 'Pago') : l.vencimento < hoje ? 'Vencido' : l.vencimento === hoje ? 'Vence hoje' : (l.tipo === 'entrada' ? 'A receber' : 'A pagar'));
+    const sitKey = (l) => (l.status === 'pago' ? 'pago' : l.vencimento < hoje ? 'vencido' : l.vencimento === hoje ? 'hoje' : 'avencer');
+    if (req.query.situacao) rows = rows.filter((l) => sitKey(l) === req.query.situacao);
+    const grupoDe = {}; GRUPOS_SAIDA.forEach(([g, itens]) => itens.forEach((c) => { grupoDe[c] = g; }));
+    const FORMAS = { pix: 'PIX', dinheiro: 'Dinheiro', transferencia: 'Transferência', ted: 'TED', boleto: 'Boleto', cartao_credito: 'Cartão de crédito', cartao_debito: 'Cartão de débito', cheque: 'Cheque', financiamento: 'Financiamento', troca: 'Veículo na troca', outro: 'Outro' };
+    const d = (s) => (s ? new Date(s + 'T12:00:00') : null);
+    const atraso = (l) => (l.status !== 'pago' && l.vencimento < hoje ? Math.round((d(hoje) - d(l.vencimento)) / 864e5) : l.status === 'pago' && l.data_pagamento > l.vencimento ? Math.round((d(l.data_pagamento) - d(l.vencimento)) / 864e5) : 0);
+    const quem = (l) => l.pessoa_nome || l.funcionario_nome || l.socio_nome || '';
+    const base = (l, ent) => ({
+      id: l.id, venc: d(l.vencimento), pag: d(l.data_pagamento), sit: sit(l), atraso: atraso(l), desc: l.descricao, quem: quem(l), doc: l.pessoa_doc || '',
+      cat: l.categoria || '', grupo: ent ? 'Entradas' : (grupoDe[l.categoria] || (l.categoria ? 'Criadas por você' : '')),
+      veic: l.veiculo_nome || '', placa: l.veiculo_placa || '', numdoc: l.documento || '', conta: l.conta_nome || '', forma: FORMAS[l.forma] || l.forma || '',
+      valor: Math.round(((l.valor || 0) - (l.juros || 0)) * 100) / 100, juros: l.juros || 0, total: l.valor || 0,
+      pago: l.status === 'pago' ? l.valor : 0, aberto: l.status === 'pago' ? 0 : l.valor,
+      venda: l.venda_id || null, fixa: l.conta_fixa_id ? 'Sim' : '', socio: l.pago_socio_nome ? `${l.pago_socio_nome} (${l.pago_socio_modo === 'aporte' ? 'aporte' : 'a restituir'})` : '', obs: l.observacoes || '',
+      mes: l.vencimento ? l.vencimento.slice(0, 7) : '',
+    });
+    const COL = {
+      saida: [['ID', 'id', 8], ['Vencimento', 'venc', 12, 'd'], ['Data do pagamento', 'pag', 14, 'd'], ['Mês do vencimento', 'mes', 12], ['Situação', 'sit', 12], ['Dias de atraso', 'atraso', 10],
+        ['Descrição', 'desc', 40], ['Fornecedor / favorecido', 'quem', 30], ['CPF/CNPJ', 'doc', 18], ['Categoria', 'cat', 24], ['Grupo', 'grupo', 18], ['Veículo', 'veic', 26], ['Placa', 'placa', 10],
+        ['Nº do documento', 'numdoc', 16], ['Conta', 'conta', 18], ['Forma', 'forma', 14], ['Valor', 'valor', 14, 'm'], ['Juros / multa', 'juros', 12, 'm'], ['Total', 'total', 14, 'm'],
+        ['Pago', 'pago', 14, 'm'], ['Em aberto', 'aberto', 14, 'm'], ['Conta fixa', 'fixa', 10], ['Pago por sócio', 'socio', 24], ['Observações', 'obs', 50]],
+      entrada: [['ID', 'id', 8], ['Vencimento', 'venc', 12, 'd'], ['Data do recebimento', 'pag', 14, 'd'], ['Mês do vencimento', 'mes', 12], ['Situação', 'sit', 12], ['Dias de atraso', 'atraso', 10],
+        ['Descrição', 'desc', 40], ['Cliente / pagador', 'quem', 30], ['CPF/CNPJ', 'doc', 18], ['Categoria', 'cat', 24], ['Venda nº', 'venda', 9], ['Veículo', 'veic', 26], ['Placa', 'placa', 10],
+        ['Nº do documento', 'numdoc', 16], ['Conta', 'conta', 18], ['Forma', 'forma', 14], ['Valor', 'total', 14, 'm'], ['Recebido', 'pago', 14, 'm'], ['A receber', 'aberto', 14, 'm'],
+        ['Conta fixa', 'fixa', 10], ['Observações', 'obs', 50]],
+    };
+    const wb = new ExcelJS.Workbook();
+    wb.creator = 'M2 Seminovos'; wb.created = new Date();
+    const tipos = req.query.tipo ? [req.query.tipo] : ['saida', 'entrada'];
+    for (const tipo of tipos) {
+      const ent = tipo === 'entrada', cols = COL[tipo];
+      const ws = wb.addWorksheet(ent ? 'Contas a receber' : 'Contas a pagar', { views: [{ state: 'frozen', ySplit: 1 }] });
+      const dados = rows.filter((l) => l.tipo === tipo).sort((a, b) => (a.vencimento || '').localeCompare(b.vencimento || '') || a.id - b.id).map((l) => base(l, ent));
+      ws.columns = cols.map(([, key, width]) => ({ key, width }));
+      // tabela do Excel: filtro em cada coluna e nome fixo para Power BI / tabela dinâmica
+      ws.addTable({
+        name: ent ? 'ContasReceber' : 'ContasPagar', ref: 'A1', headerRow: true, totalsRow: false,
+        style: { theme: 'TableStyleMedium2', showRowStripes: true },
+        columns: cols.map(([name]) => ({ name, filterButton: true })),
+        rows: dados.length ? dados.map((r) => cols.map(([, k]) => (r[k] === '' ? null : r[k]))) : [cols.map(() => null)],
+      });
+      cols.forEach(([, , , fmt], i) => {
+        const c = ws.getColumn(i + 1);
+        if (fmt === 'd') c.numFmt = 'dd/mm/yyyy';
+        if (fmt === 'm') c.numFmt = '#,##0.00';
+      });
+      ws.getRow(1).font = { bold: true, color: { argb: 'FFFFFFFF' } };
+    }
+    // aba com os filtros usados, para saber de onde vieram os números
+    const info = wb.addWorksheet('Filtros');
+    info.columns = [{ width: 22 }, { width: 40 }];
+    const contaNome = req.query.conta_id ? (db.prepare('SELECT nome FROM contas WHERE id=?').get(req.query.conta_id) || {}).nome : '';
+    const SIT = { pago: 'Pagos / recebidos', vencido: 'Vencidos', hoje: 'Vencem hoje', avencer: 'A vencer' };
+    [['Gerado em', new Date().toLocaleString('pt-BR', { timeZone: 'America/Sao_Paulo' })], ['Tipo', req.query.tipo === 'entrada' ? 'A receber' : req.query.tipo === 'saida' ? 'A pagar' : 'A pagar e a receber'],
+      ['Período (data do pagamento ou vencimento)', `${req.query.de ? req.query.de.split('-').reverse().join('/') : 'início'} a ${req.query.ate ? req.query.ate.split('-').reverse().join('/') : 'hoje em diante'}`],
+      ['Situação', SIT[req.query.situacao] || 'Todas'], ['Busca', req.query.q || '—'], ['Categoria', req.query.categoria || 'Todas'], ['Conta', contaNome || 'Todas'], ['Forma', FORMAS[req.query.forma] || 'Todas'], ['Lançamentos', rows.length]]
+      .forEach((r) => info.addRow(r));
+    info.getColumn(1).font = { bold: true };
+    const nome = `${req.query.tipo === 'entrada' ? 'contas_a_receber' : req.query.tipo === 'saida' ? 'contas_a_pagar' : 'contas_pagar_receber'}_${req.query.de || 'inicio'}_${req.query.ate || 'fim'}`;
+    res.setHeader('Content-Type', 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet');
+    res.setHeader('Content-Disposition', `attachment; filename="${nome}.xlsx"`);
+    res.send(Buffer.from(await wb.xlsx.writeBuffer()));
+  });
+
+  // vários lançamentos de uma vez (contas do mês, notas de um fornecedor…); tudo ou nada
+  api.post('/lancamentos/lote', can('financeiro'), (req, res) => {
+    const b = req.body || {};
+    if (!['entrada', 'saida'].includes(b.tipo)) throw bad('Tipo inválido.');
+    const itens = Array.isArray(b.itens) ? b.itens : [];
+    if (!itens.length) throw bad('Inclua ao menos um lançamento.');
+    if (itens.length > 200) throw bad('No máximo 200 lançamentos por vez.');
+    itens.forEach((x, i) => {
+      if (!String(x.descricao || '').trim()) throw bad(`Linha ${i + 1}: informe a descrição.`);
+      if (!(Number(x.valor) > 0)) throw bad(`Linha ${i + 1}: informe o valor.`);
+      if (x.veiculo_id && (b.tipo !== 'saida' || !req.user.perms.includes('custos'))) throw bad(`Linha ${i + 1}: sem permissão para lançar custo de veículo.`);
+    });
+    const ins = db.prepare(`INSERT INTO lancamentos(tipo,descricao,categoria,valor,vencimento,data_pagamento,status,conta_id,forma,pessoa_id,observacoes,criado_por,documento,juros) VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?)`);
+    const { criarCusto } = require('./routes-estoque');
+    let n = 0, total = 0;
+    db.transaction(() => {
+      for (const x of itens) {
+        const venc = x.vencimento || today(), pago = x.status === 'pago';
+        const juros = b.tipo === 'saida' ? Math.max(0, Math.round((Number(x.juros) || 0) * 100) / 100) : 0;
+        const valor = Number(x.valor) + juros, doc = String(x.documento || '').trim() || null;
+        const lanc = { conta_id: x.conta_id, forma: x.forma, data_pagamento: x.data_pagamento || venc, pessoa_id: x.pessoa_id, observacoes: x.observacoes, documento: doc, juros };
+        if (x.veiculo_id) {
+          const quem = x.pessoa_id ? (db.prepare('SELECT nome FROM pessoas WHERE id=?').get(x.pessoa_id) || {}).nome : '';
+          criarCusto(x.veiculo_id, { data: venc, categoria: x.categoria || 'Outros', descricao: String(x.descricao).trim(), fornecedor: quem || '', valor, pago, lanc }, req.user.id);
+        } else {
+          ins.run(b.tipo, String(x.descricao).trim(), x.categoria || null, valor, venc, pago ? (x.data_pagamento || venc) : null, pago ? 'pago' : 'pendente',
+            Number(x.conta_id) || null, x.forma || null, Number(x.pessoa_id) || null, String(x.observacoes || '').trim() || null, req.user.id, doc, juros);
+        }
+        n++; total += valor;
+      }
+    })();
+    res.json({ ok: true, n, total: Math.round(total * 100) / 100 });
   });
   api.post('/lancamentos', can('financeiro'), (req, res) => {
     const b = req.body || {};
