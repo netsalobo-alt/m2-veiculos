@@ -262,6 +262,9 @@ CREATE INDEX IF NOT EXISTS ix_vh_venda ON venda_historico(venda_id);`);
   // conta a pagar que vence quando o veículo dela (veiculo_id) for vendido
   const cl = db.prepare('PRAGMA table_info(lancamentos)').all().map((c) => c.name);
   if (!cl.includes('pagar_ao_vender')) db.exec('ALTER TABLE lancamentos ADD COLUMN pagar_ao_vender INTEGER DEFAULT 0');
+  // nº do documento (nota, boleto) e juros/multa pagos (o valor do lançamento já inclui os juros)
+  if (!cl.includes('documento')) db.exec('ALTER TABLE lancamentos ADD COLUMN documento TEXT');
+  if (!cl.includes('juros')) db.exec('ALTER TABLE lancamentos ADD COLUMN juros REAL DEFAULT 0');
 }
 // funcionários da loja (salários são lançados no financeiro ligados a eles)
 db.exec(`CREATE TABLE IF NOT EXISTS funcionarios (
