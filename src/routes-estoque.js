@@ -97,6 +97,29 @@ const uploadAnexo = multer({
 // nome original vem em latin1 no multipart; corrige acentos
 const nomeOriginal = (n) => { try { return Buffer.from(n, 'latin1').toString('utf8'); } catch (e) { return n; } };
 
+// custo de um veículo + lançamento no contas a pagar (ficha do carro, Nova saída e lançamento em massa)
+function criarCusto(veiculoId, body, userId) {
+    const { data, categoria, descricao, fornecedor, valor, pago } = body || {};
+    if (!(Number(valor) > 0)) throw bad('Informe o valor do custo.');
+    const id = db.transaction(() => {
+      const r = db.prepare('INSERT INTO veiculo_custos(veiculo_id,data,categoria,descricao,fornecedor,valor) VALUES (?,?,?,?,?,?)')
+        .run(veiculoId, data || today(), categoria || 'Outros', descricao || '', fornecedor || '', Number(valor));
+      const c = db.prepare('SELECT * FROM veiculo_custos WHERE id=?').get(r.lastInsertRowid);
+      syncCustoLancamento(c, pago !== false && pago !== 0, userId);
+      // veio do Contas a pagar: conta, forma, data do pagamento, fornecedor, nº do documento e observações
+      const x = body.lanc;
+      if (x && typeof x === 'object') {
+        const l = db.prepare('SELECT * FROM lancamentos WHERE custo_id=?').get(c.id);
+        if (l) db.prepare('UPDATE lancamentos SET conta_id=?, forma=?, data_pagamento=?, pessoa_id=?, observacoes=?, documento=?, juros=? WHERE id=?')
+          .run(Number(x.conta_id) || l.conta_id, x.forma || null, l.status === 'pago' ? (x.data_pagamento || l.data_pagamento) : null, Number(x.pessoa_id) || null,
+            String(x.observacoes || '').trim() || null, String(x.documento || '').trim() || null, Math.max(0, Number(x.juros) || 0), l.id);
+      }
+      require('./routes-socios').syncAporteCusto(c, Number(body.pago_por) || null, userId); // sócio que pagou o custo
+      return c.id;
+    })();
+  return id;
+}
+
 module.exports = function (api, can) {
   api.get('/veiculos', can('estoque'), (req, res) => {
     const where = [], params = [];
@@ -292,24 +315,7 @@ module.exports = function (api, can) {
 
   // custos
   api.post('/veiculos/:id/custos', can('custos'), (req, res) => {
-    const { data, categoria, descricao, fornecedor, valor, pago } = req.body || {};
-    if (!(Number(valor) > 0)) throw bad('Informe o valor do custo.');
-    const id = db.transaction(() => {
-      const r = db.prepare('INSERT INTO veiculo_custos(veiculo_id,data,categoria,descricao,fornecedor,valor) VALUES (?,?,?,?,?,?)')
-        .run(req.params.id, data || today(), categoria || 'Outros', descricao || '', fornecedor || '', Number(valor));
-      const c = db.prepare('SELECT * FROM veiculo_custos WHERE id=?').get(r.lastInsertRowid);
-      syncCustoLancamento(c, pago !== false && pago !== 0, req.user.id);
-      // veio do Contas a pagar: conta, forma, data do pagamento, fornecedor, nº do documento e observações
-      const x = req.body.lanc;
-      if (x && typeof x === 'object') {
-        const l = db.prepare('SELECT * FROM lancamentos WHERE custo_id=?').get(c.id);
-        if (l) db.prepare('UPDATE lancamentos SET conta_id=?, forma=?, data_pagamento=?, pessoa_id=?, observacoes=?, documento=?, juros=? WHERE id=?')
-          .run(Number(x.conta_id) || l.conta_id, x.forma || null, l.status === 'pago' ? (x.data_pagamento || l.data_pagamento) : null, Number(x.pessoa_id) || null,
-            String(x.observacoes || '').trim() || null, String(x.documento || '').trim() || null, Math.max(0, Number(x.juros) || 0), l.id);
-      }
-      require('./routes-socios').syncAporteCusto(c, Number(req.body.pago_por) || null, req.user.id); // sócio que pagou o custo
-      return c.id;
-    })();
+    const id = db.transaction(() => criarCusto(req.params.id, req.body || {}, req.user.id))();
     res.json({ id });
   });
   api.put('/custos/:cid', can('custos'), (req, res) => {
@@ -438,3 +444,4 @@ module.exports = function (api, can) {
 module.exports.enrich = enrich;
 module.exports.syncCompraLancamento = syncCompraLancamento;
 module.exports.strip = strip;
+module.exports.criarCusto = criarCusto;

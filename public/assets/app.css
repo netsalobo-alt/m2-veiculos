@@ -410,3 +410,24 @@ input.imp-mark,select.imp-mark,textarea.imp-mark{background:#f2fbf5;border-color
 .ext-l.fim{border-top:2px solid var(--ink);border-bottom:0;margin-top:2px;padding-top:12px}
 .ext-l.fim>span{color:var(--ink);font-weight:700;font-size:15px}.ext-l.fim>span .pill{margin-left:6px;vertical-align:1px}
 .ext-l.fim>strong{font-size:18px}.ext-l.fim.warn>strong{color:var(--warn)}.ext-l.fim.ok>strong{color:var(--ok)}
+
+/* lançar vários (contas a pagar/receber em massa) */
+.lote-tipo{margin-bottom:14px}
+.lote-comum{border:1px dashed var(--line);border-radius:var(--radius-10);padding:12px 14px 14px;margin-bottom:16px}
+.lote-comum-h{display:flex;gap:8px;align-items:baseline;flex-wrap:wrap;margin-bottom:4px}.lote-comum-h span{font-size:12.5px;color:var(--muted)}
+.lote-comum .form-grid{margin-bottom:4px}
+.lote-head,.lote-row{display:grid;grid-template-columns:28px minmax(0,2.4fr) minmax(0,1.5fr) 150px 130px 38px 38px;gap:8px;align-items:center}
+.lote-head{font-size:12px;font-weight:650;color:var(--muted);padding:0 0 6px;border-bottom:1px solid var(--line)}
+.lote-row{padding:8px 0;border-bottom:1px solid var(--line)}
+.lote-row input,.lote-row select{margin-top:0;min-height:40px;padding:8px 10px}
+.lote-row .money{text-align:right}
+.lote-n{font-size:12px;color:var(--muted);text-align:center;font-variant-numeric:tabular-nums}
+.lote-row .btn.sm{min-height:40px;padding:0;justify-content:center}
+.lote-mais.on,.lote-mais[aria-expanded=true]{background:var(--ink);color:#fff;border-color:var(--ink)}
+.lote-extra{grid-column:2/-1;display:grid;grid-template-columns:repeat(auto-fit,minmax(180px,1fr));gap:8px 12px;padding:4px 0 2px}
+.lote-extra label{font-size:12.5px}
+.lote-extra input,.lote-extra select{margin-top:5px}
+.lote-add{margin-top:10px}
+.lote-tot{display:flex;justify-content:space-between;align-items:center;margin-top:14px;padding:12px 14px;background:var(--bg);border-radius:var(--radius-10)}
+.lote-soma{font-size:18px;font-variant-numeric:tabular-nums}
+@media(max-width:760px){.lote-head{display:none}.lote-row{grid-template-columns:1fr 1fr;}.lote-n{display:none}.lote-row [data-k=descricao]{grid-column:1/-1}.lote-extra{grid-column:1/-1}}

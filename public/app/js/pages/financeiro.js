@@ -314,7 +314,7 @@ export async function lancamentos(view, { params }) {
   const TIPOS = [['saida', 'A pagar'], ['entrada', 'A receber'], ['todos', 'Todos']];
   const PERS = [['hoje', 'Hoje'], ['semana', 'Esta semana'], ['passado', 'Mês passado'], ['mes', 'Este mês'], ['proximo', 'Próximo mês'], ['todo', 'Todo o período'], ['custom', 'Escolha o período']];
   view.innerHTML = `<div class="ph"><div><p class="eyebrow">FINANCEIRO</p><h1>Contas a pagar e receber</h1><p>Baixe pagamentos e recebimentos e acompanhe os vencimentos.</p></div>
-    <div class="acts"><a class="btn ghost" href="#/contas-fixas">Contas fixas</a>${can('custos') ? `<label class="btn ghost" style="margin:0;cursor:pointer" title="Foto ou PDF de recibo, nota, boleto ou conta: a IA lê e sugere onde lançar">${icon('doc')}Ler recibo<input type="file" id="lerrec" hidden accept="image/jpeg,image/png,image/webp,application/pdf,image/*"></label>` : ''}<button class="btn ghost" id="nsai">${icon('plus')}Nova saída</button><button class="btn" id="nent">${icon('plus')}Nova entrada</button></div></div>
+    <div class="acts"><a class="btn ghost" href="#/contas-fixas">Contas fixas</a>${can('custos') ? `<label class="btn ghost" style="margin:0;cursor:pointer" title="Foto ou PDF de recibo, nota, boleto ou conta: a IA lê e sugere onde lançar">${icon('doc')}Ler recibo<input type="file" id="lerrec" hidden accept="image/jpeg,image/png,image/webp,application/pdf,image/*"></label>` : ''}<button class="btn ghost" id="nlote" title="Várias contas de uma vez: as do mês, as notas de um fornecedor…">${icon('list')}Lançar vários</button><button class="btn ghost" id="nsai">${icon('plus')}Nova saída</button><button class="btn" id="nent">${icon('plus')}Nova entrada</button></div></div>
     <div class="fx-bar">
       <div class="seg" role="group" aria-label="Tipo">${TIPOS.map(([k, l]) => `<button type="button" data-tipo="${k}" aria-pressed="${lf.tipo === k}">${l}</button>`).join('')}</div>
       <div class="fx-right">
@@ -325,6 +325,7 @@ export async function lancamentos(view, { params }) {
               <div class="fx-custom" id="p-custom" hidden><label>De<input type="date" id="p-de"></label><label>Até<input type="date" id="p-ate"></label><button type="button" class="btn sm" id="p-ok">Aplicar</button></div></div></div>
           <button type="button" id="p-next" aria-label="Próximo mês">→</button></div>
         <button type="button" class="btn ghost" id="f-tog" aria-expanded="${lf.filtros}">${icon('list')}Filtros<b class="count" id="f-n" hidden></b></button>
+        <a class="btn ghost" id="xls" title="Baixa em Excel o que está filtrado na tela" download>${icon('csv')}Exportar Excel</a>
       </div>
     </div>
     <div class="fx-adv" id="f-adv" ${lf.filtros ? '' : 'hidden'}>
@@ -346,6 +347,8 @@ export async function lancamentos(view, { params }) {
     const fn = view.querySelector('#f-n'); fn.textContent = nf; fn.hidden = !nf;
     const qs = new URLSearchParams({ por: 'pagamento', de: per.de, ate: per.ate, q: lf.q, categoria: lf.cat, conta_id: lf.conta, forma: lf.forma });
     if (lf.tipo !== 'todos') qs.set('tipo', lf.tipo);
+    const xq = new URLSearchParams(qs); if (lf.sit) xq.set('situacao', lf.sit);
+    view.querySelector('#xls').href = '/api/lancamentos/exportar?' + xq;
     const todos = await get('/lancamentos?' + qs);
     const hoje = today();
     const ent = lf.tipo === 'entrada', ambos = lf.tipo === 'todos';
@@ -412,9 +415,139 @@ export async function lancamentos(view, { params }) {
   view.querySelector('#f-limpa').onclick = () => { Object.assign(lf, { q: '', cat: '', conta: '', forma: '', sit: '' }); ['#q', '#f-cat', '#f-conta', '#f-forma'].forEach((sel) => { view.querySelector(sel).value = ''; }); re(); };
   view.querySelector('#nent').onclick = () => lancForm({ tipo: 'entrada' }, load);
   view.querySelector('#nsai').onclick = () => lancForm({ tipo: 'saida' }, load);
+  view.querySelector('#nlote').onclick = () => loteForm(lf.tipo === 'entrada' ? 'entrada' : 'saida', load).catch(fail);
   const lr = view.querySelector('#lerrec');
   if (lr) lr.onchange = (e) => { const f = e.target.files[0]; e.target.value = ''; if (f) lerReciboFinanceiro(f, contas, load).catch(fail); };
   await load();
+}
+
+// ------------------------------------------------------------------ lançar vários de uma vez
+// "Dados comuns" preenchem as linhas novas (e podem ser reaplicados); cada linha pode ter fornecedor, veículo, nº e juros
+async function loteForm(tipo0, onSaved) {
+  let tipo = tipo0;
+  const comVeic = can('custos');
+  const [cats, contas, pessoas, veics] = await Promise.all([get('/financeiro/categorias'), get('/contas'), get('/pessoas'),
+    comVeic ? get('/veiculos').catch(() => []) : []]);
+  const vlist = veics.filter((v) => v.status !== 'devolvido').sort((a, b) => (a.status === 'vendido') - (b.status === 'vendido') || b.id - a.id);
+  const vnome = (v) => `${[v.marca, v.modelo, v.versao].filter(Boolean).join(' ')}${v.placa ? ' · ' + v.placa : ''}${v.status === 'vendido' ? ' (vendido)' : ''}`;
+  const pnome = (p) => `${p.nome} · #${p.id}`;
+  const contaPad = (contas.find((c) => c.tipo === 'banco') || contas[0] || {}).id;
+  const catSel = (val, veic) => (veic ? catOptions([{ grupo: 'Custo do veículo', itens: cats.veiculo }], cats.veiculo.includes(val) ? val : '', false) : catOptions(cats.grupos[tipo], val, false));
+  let seq = 0;
+  const linha = (c) => {
+    seq++;
+    return `<div class="lote-row" data-row>
+      <span class="lote-n">${seq}</span>
+      <input data-k="descricao" placeholder="Descrição" aria-label="Descrição">
+      <select data-k="categoria" aria-label="Categoria">${catSel(c.categoria)}</select>
+      <input data-k="vencimento" type="date" value="${esc(c.vencimento)}" aria-label="Vencimento">
+      <input data-k="valor" class="money" inputmode="decimal" placeholder="0,00" aria-label="Valor">
+      <button type="button" class="btn ghost sm lote-mais" data-mais aria-expanded="false" title="Fornecedor, veículo, nº do documento e juros">⋯</button>
+      <button type="button" class="btn ghost sm lote-rm" data-rm aria-label="Remover linha">×</button>
+      <div class="lote-extra" hidden>
+        <label>${tipo === 'saida' ? 'Pagar para (fornecedor)' : 'Recebido de'}<input data-k="pessoa" list="lote-pessoas" placeholder="Nome ou código"></label>
+        ${comVeic && tipo === 'saida' ? `<label>Veículo (custo do carro)<select data-k="veiculo_id"><option value="">Nenhum</option>${vlist.map((v) => `<option value="${v.id}">${esc(vnome(v))}</option>`).join('')}</select></label>` : ''}
+        <label>Nº do documento<input data-k="documento" placeholder="Nota, boleto…"></label>
+        ${tipo === 'saida' ? '<label>Juros / multa<input data-k="juros" class="money" inputmode="decimal" placeholder="0,00"></label>' : ''}
+      </div>
+    </div>`;
+  };
+  const comuns = (d) => ({
+    vencimento: d.querySelector('[name=c_venc]').value || today(), categoria: d.querySelector('[name=c_cat]').value,
+  });
+  const m = modal({
+    title: 'Lançar vários', size: 'xwide', submitLabel: 'Lançar',
+    body: `<div class="seg lote-tipo" role="group" aria-label="Tipo"><button type="button" data-t="saida" aria-pressed="${tipo === 'saida'}">A pagar</button><button type="button" data-t="entrada" aria-pressed="${tipo === 'entrada'}">A receber</button></div>
+      <div class="lote-comum">
+        <div class="lote-comum-h"><strong>Dados comuns</strong><span>valem para todas as linhas novas; você pode mudar em cada linha.</span></div>
+        <div class="form-grid">
+          ${field('Vencimento', 'c_venc', today(), { type: 'date', cls: 'c3' })}
+          <label class="c3">Categoria<select name="c_cat"></select></label>
+          ${selectField('Conta', 'c_conta', contas.map((c) => [c.id, c.nome]), contaPad, { cls: 'c2' })}
+          ${selectField('Forma', 'c_forma', { '': '—', ...FORMAS }, '', { cls: 'c2' })}
+          <label class="c2">Situação<select name="c_status"></select></label>
+        </div>
+        <button type="button" class="btn ghost sm" data-aplicar>↓ Aplicar vencimento e categoria a todas as linhas</button>
+      </div>
+      <datalist id="lote-pessoas">${pessoas.map((p) => `<option value="${esc(pnome(p))}">`).join('')}</datalist>
+      <div class="lote-head" aria-hidden="true"><span>#</span><span>Descrição</span><span>Categoria</span><span>Vencimento</span><span>Valor</span><span></span><span></span></div>
+      <div data-rows></div>
+      <button type="button" class="btn ghost sm lote-add" data-add>${icon('plus')}Adicionar linha</button>
+      <div class="lote-tot" data-tot></div>`,
+    onOpen: (d) => {
+      const rows = d.querySelector('[data-rows]');
+      const st = d.querySelector('[name=c_status]'), cc = d.querySelector('[name=c_cat]');
+      const prepTipo = () => {
+        d.querySelectorAll('.lote-tipo [data-t]').forEach((b) => b.setAttribute('aria-pressed', String(b.dataset.t === tipo)));
+        d.querySelector('h2').textContent = tipo === 'saida' ? 'Lançar várias contas a pagar' : 'Lançar várias contas a receber';
+        st.innerHTML = tipo === 'saida' ? '<option value="pendente">A pagar</option><option value="pago">Pago</option>' : '<option value="pendente">A receber</option><option value="pago">Recebido</option>';
+        cc.innerHTML = catOptions(cats.grupos[tipo], '', false);
+        seq = 0; rows.innerHTML = ''; for (let i = 0; i < 3; i++) add(false);
+      };
+      const tot = () => {
+        let n = 0, t = 0;
+        rows.querySelectorAll('[data-row]').forEach((r) => { const v = parseMoney(r.querySelector('[data-k=valor]').value); const j = r.querySelector('[data-k=juros]'); if (v > 0) { n++; t += v + (j ? parseMoney(j.value) : 0); } });
+        d.querySelector('[data-tot]').innerHTML = `<span><strong>${n}</strong> lançamento(s) prontos</span><strong class="lote-soma">${brl(t)}</strong>`;
+        d.querySelector('[type=submit]').textContent = n ? `Lançar ${n}` : 'Lançar';
+      };
+      const wire = (r) => {
+        r.querySelector('[data-rm]').onclick = () => { r.remove(); if (!rows.children.length) add(); tot(); };
+        const mais = r.querySelector('[data-mais]'), ex = r.querySelector('.lote-extra');
+        // ⋯ fica marcado quando há fornecedor, veículo, nº ou juros preenchidos
+        const marca = () => mais.classList.toggle('on', [...ex.querySelectorAll('input,select')].some((e) => e.value && e.value !== '0,00'));
+        mais.onclick = () => { ex.hidden = !ex.hidden; mais.setAttribute('aria-expanded', String(!ex.hidden)); };
+        ex.addEventListener('input', marca); ex.addEventListener('change', marca);
+        const vs = r.querySelector('[data-k=veiculo_id]');
+        if (vs) vs.onchange = () => { const cs = r.querySelector('[data-k=categoria]'); cs.innerHTML = catSel(cs.value, !!vs.value); marca(); };
+        r.querySelectorAll('input').forEach((i) => i.addEventListener('input', tot));
+        // Enter no valor da última linha abre uma linha nova
+        r.querySelector('[data-k=valor]').addEventListener('keydown', (e) => { if (e.key === 'Enter') { e.preventDefault(); if (r === rows.lastElementChild) add(); else r.nextElementSibling.querySelector('[data-k=descricao]').focus(); } });
+      };
+      function add(foco = true) {
+        rows.insertAdjacentHTML('beforeend', linha(comuns(d)));
+        const r = rows.lastElementChild; wire(r);
+        if (foco) r.querySelector('[data-k=descricao]').focus();
+        tot();
+      }
+      d.querySelector('[data-add]').onclick = () => add();
+      d.querySelector('[data-aplicar]').onclick = () => {
+        const c = comuns(d);
+        rows.querySelectorAll('[data-row]').forEach((r) => {
+          r.querySelector('[data-k=vencimento]').value = c.vencimento;
+          const cs = r.querySelector('[data-k=categoria]'), veic = r.querySelector('[data-k=veiculo_id]');
+          if (!(veic && veic.value)) cs.innerHTML = catSel(c.categoria);
+        });
+        toast('Aplicado a todas as linhas.');
+      };
+      d.querySelectorAll('.lote-tipo [data-t]').forEach((b) => (b.onclick = async () => {
+        if (b.dataset.t === tipo) return;
+        const temDados = [...rows.querySelectorAll('[data-k=descricao],[data-k=valor]')].some((i) => i.value.trim());
+        if (temDados && !(await confirmDlg('Trocar o tipo limpa as linhas já preenchidas. Continuar?', 'Trocar'))) return;
+        tipo = b.dataset.t; prepTipo();
+      }));
+      prepTipo();
+    },
+    onSubmit: async (d, form) => {
+      const status = d.c_status;
+      const itens = [];
+      form.querySelectorAll('[data-row]').forEach((r, i) => {
+        const g = (k) => { const e = r.querySelector(`[data-k=${k}]`); return e ? e.value.trim() : ''; };
+        const valor = parseMoney(g('valor'));
+        if (!g('descricao') && !(valor > 0)) return; // linha vazia: ignora
+        if (!g('descricao')) throw new Error(`Linha ${i + 1}: falta a descrição.`);
+        if (!(valor > 0)) throw new Error(`Linha ${i + 1}: falta o valor.`);
+        const pm = g('pessoa').match(/#(\d+)$/);
+        if (g('pessoa') && !pm) throw new Error(`Linha ${i + 1}: escolha o fornecedor na lista (ou deixe em branco).`);
+        itens.push({ descricao: g('descricao'), categoria: g('categoria'), vencimento: g('vencimento') || today(), valor, juros: parseMoney(g('juros')),
+          pessoa_id: pm ? Number(pm[1]) : null, veiculo_id: Number(g('veiculo_id')) || null, documento: g('documento'),
+          conta_id: d.c_conta, forma: d.c_forma || null, status, data_pagamento: status === 'pago' ? (g('vencimento') || today()) : null });
+      });
+      if (!itens.length) throw new Error('Preencha ao menos uma linha com descrição e valor.');
+      const r = await post('/lancamentos/lote', { tipo, itens });
+      toast(`${r.n} lançamento(s) incluídos · ${brl(r.total)}`); onSaved && onSaved();
+    },
+  });
+  return m;
 }
 
 // ------------------------------------------------------------------ ler recibo/conta e decidir onde lançar
