@@ -299,6 +299,14 @@ module.exports = function (api, can) {
         .run(req.params.id, data || today(), categoria || 'Outros', descricao || '', fornecedor || '', Number(valor));
       const c = db.prepare('SELECT * FROM veiculo_custos WHERE id=?').get(r.lastInsertRowid);
       syncCustoLancamento(c, pago !== false && pago !== 0, req.user.id);
+      // veio do Contas a pagar: conta, forma, data do pagamento, fornecedor, nº do documento e observações
+      const x = req.body.lanc;
+      if (x && typeof x === 'object') {
+        const l = db.prepare('SELECT * FROM lancamentos WHERE custo_id=?').get(c.id);
+        if (l) db.prepare('UPDATE lancamentos SET conta_id=?, forma=?, data_pagamento=?, pessoa_id=?, observacoes=?, documento=?, juros=? WHERE id=?')
+          .run(Number(x.conta_id) || l.conta_id, x.forma || null, l.status === 'pago' ? (x.data_pagamento || l.data_pagamento) : null, Number(x.pessoa_id) || null,
+            String(x.observacoes || '').trim() || null, String(x.documento || '').trim() || null, Math.max(0, Number(x.juros) || 0), l.id);
+      }
       require('./routes-socios').syncAporteCusto(c, Number(req.body.pago_por) || null, req.user.id); // sócio que pagou o custo
       return c.id;
     })();

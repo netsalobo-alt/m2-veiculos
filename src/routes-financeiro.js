@@ -4,9 +4,17 @@ const { bad } = require('./routes-cadastros');
 const { enrich } = require('./routes-estoque');
 const { relatorioPDF } = require('./pdf');
 
+// categorias de saída em grupos (o formulário mostra assim); as de "Veículos e vendas" e "Sócios" costumam nascer sozinhas
+const GRUPOS_SAIDA = [
+  ['Despesas da loja', ['Aluguel', 'Água, luz e internet', 'Telefone', 'Manutenção da loja', 'Limpeza e copa', 'Material de escritório', 'Combustível', 'Estacionamento', 'Marketing e anúncios', 'Despachante / documentação', 'Impostos e taxas', 'Tarifas bancárias', 'Outras despesas']],
+  ['Pessoal', ['Salários e encargos', 'Pró-labore', 'Vale-transporte', 'Vale-refeição', 'Comissões']],
+  ['Financeiro', ['Juros e multas', 'Empréstimos e financiamentos']],
+  ['Veículos e vendas', ['Compra de veículos', 'Custos de veículos', 'Repasse a consignante']],
+  ['Sócios', ['Repasse a sócios', 'Restituição a sócios']],
+];
 const CATS = {
   entrada: ['Venda de veículos', 'Retorno de financiamento', 'Serviços / despachante', 'Aporte de sócios', 'Adiantamento de sócios', 'Empréstimos', 'Outras receitas'],
-  saida: ['Compra de veículos', 'Repasse a consignante', 'Custos de veículos', 'Comissões', 'Repasse a sócios', 'Restituição a sócios', 'Aluguel', 'Salários e encargos', 'Pró-labore', 'Impostos e taxas', 'Marketing e anúncios', 'Água, luz e internet', 'Despachante / documentação', 'Tarifas bancárias', 'Manutenção da loja', 'Outras despesas'],
+  saida: GRUPOS_SAIDA.flatMap(([, itens]) => itens),
 };
 const firstOfMonth = () => today().slice(0, 8) + '01';
 const pct = (a, b) => (b ? `${((a / b) * 100).toFixed(1).replace('.', ',')}%` : '–');
@@ -204,7 +212,13 @@ module.exports = function (api, can) {
   api.get('/financeiro/categorias', can('financeiro'), (req, res) => {
     const extra = db.prepare('SELECT DISTINCT tipo, categoria FROM lancamentos WHERE categoria IS NOT NULL').all();
     const out = { entrada: [...CATS.entrada], saida: [...CATS.saida] };
-    extra.forEach((e) => { if (!out[e.tipo].includes(e.categoria)) out[e.tipo].push(e.categoria); });
+    const novas = { entrada: [], saida: [] }; // criadas pelo usuário
+    extra.forEach((e) => { if (!out[e.tipo].includes(e.categoria)) { out[e.tipo].push(e.categoria); novas[e.tipo].push(e.categoria); } });
+    out.grupos = {
+      saida: [...GRUPOS_SAIDA.map(([grupo, itens]) => ({ grupo, itens })), ...(novas.saida.length ? [{ grupo: 'Criadas por você', itens: novas.saida.sort() }] : [])],
+      entrada: [{ grupo: 'Entradas', itens: [...CATS.entrada, ...novas.entrada.sort()] }],
+    };
+    out.veiculo = require('./recibo').CATEGORIAS; // custo de um veículo
     res.json(out);
   });
   api.get('/lancamentos', can('financeiro'), (req, res) => {
@@ -220,7 +234,7 @@ module.exports = function (api, can) {
     if (req.query.categoria) { w.push('l.categoria=?'); p.push(req.query.categoria); }
     if (req.query.forma) { w.push('l.forma=?'); p.push(req.query.forma); }
     // busca na descrição, categoria e em quem recebe/paga (cliente/fornecedor, funcionário, sócio)
-    if (req.query.q) { w.push("(l.descricao LIKE ? OR IFNULL(l.categoria,'') LIKE ? OR IFNULL(p.nome,'') LIKE ? OR IFNULL(fu.nome,'') LIKE ? OR IFNULL(so.nome,'') LIKE ? OR IFNULL(ps.nome,'') LIKE ?)"); p.push(...Array(6).fill(`%${req.query.q}%`)); }
+    if (req.query.q) { w.push("(l.descricao LIKE ? OR IFNULL(l.categoria,'') LIKE ? OR IFNULL(p.nome,'') LIKE ? OR IFNULL(fu.nome,'') LIKE ? OR IFNULL(so.nome,'') LIKE ? OR IFNULL(ps.nome,'') LIKE ? OR IFNULL(l.documento,'') LIKE ?)"); p.push(...Array(7).fill(`%${req.query.q}%`)); }
     res.json(db.prepare(`SELECT l.*, c.nome conta_nome, p.nome pessoa_nome, ps.nome pago_socio_nome, fu.nome funcionario_nome, so.nome socio_nome FROM lancamentos l LEFT JOIN contas c ON c.id=l.conta_id LEFT JOIN pessoas p ON p.id=l.pessoa_id LEFT JOIN socios ps ON ps.id=l.pago_socio_id LEFT JOIN funcionarios fu ON fu.id=l.funcionario_id LEFT JOIN socios so ON so.id=l.socio_id
       WHERE ${w.join(' AND ')} ORDER BY ${campo} DESC, l.id DESC LIMIT 5000`).all(...p));
   });
@@ -229,7 +243,8 @@ module.exports = function (api, can) {
     if (!['entrada', 'saida'].includes(b.tipo)) throw bad('Tipo inválido.');
     if (!b.descricao || !(Number(b.valor) > 0)) throw bad('Informe descrição e valor.');
     const parcelas = Math.max(1, Math.min(60, Number(b.parcelas) || 1));
-    const ins = db.prepare(`INSERT INTO lancamentos(tipo,descricao,categoria,valor,vencimento,data_pagamento,status,conta_id,forma,pessoa_id,veiculo_id,observacoes,funcionario_id,criado_por) VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?)`);
+    const ins = db.prepare(`INSERT INTO lancamentos(tipo,descricao,categoria,valor,vencimento,data_pagamento,status,conta_id,forma,pessoa_id,veiculo_id,observacoes,funcionario_id,criado_por,documento,juros) VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)`);
+    const juros = Math.max(0, Math.round((Number(b.juros) || 0) * 100) / 100);
     const funcId = Number(b.funcionario_id) || null;
     const socioId = b.tipo === 'saida' && b.status === 'pago' ? Number(b.pago_socio_id) || null : null;
     db.transaction(() => {
@@ -238,7 +253,7 @@ module.exports = function (api, can) {
         d.setMonth(d.getMonth() + i);
         const venc = d.toISOString().slice(0, 10);
         const pago = i === 0 && b.status === 'pago';
-        const r = ins.run(b.tipo, parcelas > 1 ? `${b.descricao} (${i + 1}/${parcelas})` : b.descricao, b.categoria || null, Number(b.valor), venc, pago ? b.data_pagamento || venc : null, pago ? 'pago' : 'pendente', b.conta_id || null, b.forma || null, b.pessoa_id || null, b.veiculo_id || null, b.observacoes || null, funcId, req.user.id);
+        const r = ins.run(b.tipo, parcelas > 1 ? `${b.descricao} (${i + 1}/${parcelas})` : b.descricao, b.categoria || null, Number(b.valor) + (i === 0 ? juros : 0), venc, pago ? b.data_pagamento || venc : null, pago ? 'pago' : 'pendente', b.conta_id || null, b.forma || null, b.pessoa_id || null, b.veiculo_id || null, b.observacoes || null, funcId, req.user.id, (String(b.documento || '').trim() || null), i === 0 ? juros : 0);
         // só a parcela já paga pode ter sido paga por um sócio
         if (pago && socioId) require('./routes-socios').pagarPorSocio(db.prepare('SELECT * FROM lancamentos WHERE id=?').get(r.lastInsertRowid), socioId, b.pago_socio_modo, req.user.id);
       }
@@ -257,8 +272,13 @@ module.exports = function (api, can) {
       // mudou de pago para pendente, mudou o valor ou trocou quem pagou: desfaz o que foi gerado e refaz se for o caso
       const refaz = cur.pago_socio_id && (status !== 'pago' || socioId !== cur.pago_socio_id || (b.pago_socio_modo && b.pago_socio_modo !== cur.pago_socio_modo) || (b.valor != null && Number(b.valor) !== cur.valor) || (b.pago_socio_id !== undefined && !socioId));
       if (refaz) socios.desfazerPagoPorSocio(cur);
+      // juros/multa: o formulário manda o valor sem juros; o lançamento guarda o total que saiu do caixa
+      const juros = b.juros === undefined ? (cur.juros || 0) : Math.max(0, Math.round((Number(b.juros) || 0) * 100) / 100);
+      const valor = b.juros === undefined ? Number(b.valor ?? cur.valor) : Number(b.valor ?? (cur.valor - (cur.juros || 0))) + juros;
+      db.prepare('UPDATE lancamentos SET documento=?, juros=? WHERE id=?').run(b.documento === undefined ? cur.documento : (String(b.documento || '').trim() || null), juros, cur.id);
+      if (b.pessoa_id !== undefined) db.prepare('UPDATE lancamentos SET pessoa_id=? WHERE id=?').run(Number(b.pessoa_id) || null, cur.id);
       db.prepare('UPDATE lancamentos SET descricao=?, categoria=?, valor=?, vencimento=?, status=?, data_pagamento=?, conta_id=?, forma=?, observacoes=?, funcionario_id=? WHERE id=?')
-        .run(b.descricao ?? cur.descricao, b.categoria ?? cur.categoria, Number(b.valor ?? cur.valor), b.vencimento || cur.vencimento, status,
+        .run(b.descricao ?? cur.descricao, b.categoria ?? cur.categoria, valor, b.vencimento || cur.vencimento, status,
           status === 'pago' ? b.data_pagamento || cur.data_pagamento || today() : null, b.conta_id ?? cur.conta_id, b.forma ?? cur.forma, b.observacoes ?? cur.observacoes,
           b.funcionario_id === undefined ? cur.funcionario_id : Number(b.funcionario_id) || null, cur.id);
       const atual = db.prepare('SELECT * FROM lancamentos WHERE id=?').get(cur.id);
@@ -517,3 +537,4 @@ module.exports = function (api, can) {
     res.json(r);
   });
 };
+module.exports.CATS = CATS;

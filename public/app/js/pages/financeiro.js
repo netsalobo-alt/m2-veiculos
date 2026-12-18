@@ -1,4 +1,4 @@
-import { api, get, post, put, del, esc, brl, dt, today, monthStart, monthEnd, modal, confirmDlg, toast, fail, field, moneyField, selectField, areaField, table, pill, icon, FORMAS, MESES, can, moneyInput } from '../core.js';
+import { api, get, post, put, del, esc, brl, dt, today, monthStart, monthEnd, modal, confirmDlg, toast, fail, field, moneyField, selectField, areaField, table, pill, icon, FORMAS, MESES, can, moneyInput, parseMoney, pessoaPicker } from '../core.js';
 import { setCrumbs } from '../main.js';
 
 let mesOff = 0;
@@ -44,6 +44,59 @@ export async function fluxo(view) {
   view.querySelector('#contas').onclick = () => contasDlg(re);
 }
 
+// ------------------------------------------------------------------ comprovante de pagamento → nova saída
+async function lerComprovante(d, inp) {
+  const file = inp.files[0]; if (!file) return;
+  const out = d.querySelector('[data-comp-res]');
+  const btn = inp.closest('label');
+  out.innerHTML = '<div class="alert info-alert">Lendo o comprovante com IA… isso leva alguns segundos.</div>';
+  btn.style.pointerEvents = 'none'; btn.style.opacity = '.6';
+  const fd = new FormData(); fd.append('arquivo', file);
+  try {
+    const r = await api('/lancamentos/comprovante', { method: 'POST', body: fd });
+    const f = d.querySelector('form');
+    f.querySelectorAll('.imp-mark').forEach((x) => x.classList.remove('imp-mark'));
+    const set = (name, val, ev = 'input') => {
+      const el = f.querySelector(`[name=${name}]`);
+      if (!el || val == null || val === '') return;
+      if (el.tagName === 'SELECT' && ![...el.options].some((o) => o.value === String(val))) return;
+      el.value = el.classList.contains('money') ? moneyInput(val) : val;
+      if (el.type !== 'hidden') el.classList.add('imp-mark');
+      el.dispatchEvent(new Event(ev, { bubbles: true })); el.dispatchEvent(new Event('change', { bubbles: true }));
+    };
+    set('valor', r.valor);
+    set('vencimento', r.data_pagamento); set('data_pagamento', r.data_pagamento);
+    set('status', 'pago'); set('forma', r.forma);
+    const conta = f.querySelector('[name=conta_id]'); if (conta) conta.classList.add('imp-mark'); // conta bancária (padrão)
+    if (r.categoria) {
+      const cs = f.querySelector('[name=categoria]');
+      if (![...cs.options].some((o) => o.value === r.categoria)) cs.insertAdjacentHTML('afterbegin', `<option>${esc(r.categoria)}</option>`);
+      set('categoria', r.categoria);
+    }
+    if (r.funcionario_id) setTimeout(() => set('funcionario_id', r.funcionario_id), 0);
+    if (r.pessoa_id && d._setPessoa) await d._setPessoa(r.pessoa_id);
+    const obs = f.querySelector('[name=observacoes]');
+    if (r.observacoes && !obs.value.includes(r.observacoes)) { obs.value = obs.value.trim() ? `${obs.value.trim()}\n${r.observacoes}` : r.observacoes; obs.classList.add('imp-mark'); }
+    const desc = f.querySelector('[name=descricao]');
+    if (r.recebedor) desc.placeholder = `Ex.: pagamento a ${r.recebedor.nome}`;
+    out.innerHTML = `<div class="imp-card">
+      <div><strong>${icon('doc')} Comprovante lido</strong> · ${brl(r.valor)}${r.data_pagamento ? ` pago em ${dt(r.data_pagamento)}` : ''}${r.recebedor ? ` para <strong>${esc(r.recebedor.nome)}</strong>${r.recebedor.doc ? ' · ' + esc(r.recebedor.doc) : ''}` : ''}.</div>
+      <p class="t2" style="margin:6px 0 0">${r.categoria ? `Categoria <strong>${esc(r.categoria)}</strong> (${esc(r.categoria_origem)}).` : 'Escolha a categoria.'} Situação <strong>Pago</strong>, vencimento = data do pagamento. Falta só a <strong>descrição</strong>.</p>
+      ${r.avisos.length ? `<ul class="imp-avisos">${r.avisos.map((a) => `<li>${esc(a)}</li>`).join('')}</ul>` : ''}
+    </div>`;
+    desc.focus();
+  } catch (e) { out.innerHTML = ''; fail(e); }
+  btn.style.pointerEvents = ''; btn.style.opacity = ''; inp.value = '';
+}
+
+// categoria em grupos; a atual entra mesmo se não estiver na lista; "Nova categoria…" abre um campo de texto
+function catOptions(grupos, val, comNova = true) {
+  const todas = grupos.flatMap((g) => g.itens);
+  return `<option value="">Escolha a categoria…</option>${val && !todas.includes(val) ? `<option selected>${esc(val)}</option>` : ''}
+    ${grupos.map((g) => `<optgroup label="${esc(g.grupo)}">${g.itens.map((c) => `<option ${c === val ? 'selected' : ''}>${esc(c)}</option>`).join('')}</optgroup>`).join('')}
+    ${comNova ? '<option value="__nova">+ Nova categoria…</option>' : ''}`;
+}
+
 // ------------------------------------------------------------------ lançamento
 export async function lancForm(l, onSaved) {
   const tipo = l.tipo || 'saida';
@@ -53,37 +106,76 @@ export async function lancForm(l, onSaved) {
   const ativos = socios.filter((s) => !s.loja && (s.ativo || s.id === l.pago_socio_id));
   const novo = !l.id;
   const auto = l.custo_id || l.venda_id || (l.categoria === 'Compra de veículos' && l.veiculo_id);
+  // saída nova pode virar custo de um veículo (estoque e vendidos recentes)
+  const comVeiculo = novo && tipo === 'saida' && can('custos');
+  const veics = comVeiculo ? (await get('/veiculos').catch(() => [])).filter((v) => v.status !== 'devolvido')
+    .sort((a, b) => (a.status === 'vendido') - (b.status === 'vendido') || b.id - a.id) : [];
   modal({
     title: novo ? (tipo === 'entrada' ? 'Nova entrada' : 'Nova saída') : 'Editar lançamento', size: 'wide',
     body: `${auto ? '<div class="alert info">Lançamento gerado automaticamente por um veículo, custo ou venda. Você pode dar baixa e ajustar datas e conta.</div>' : ''}
+      ${novo && tipo === 'saida' ? `<div class="imp-bar">
+        <div><strong>${icon('doc')} Já pagou? Importe o comprovante</strong><span>PIX, TED ou boleto pago, de qualquer banco. A IA lê valor, data e quem recebeu; você confere e salva.</span></div>
+        <label class="btn ghost" style="margin:0;cursor:pointer">Importar comprovante<input type="file" data-comp hidden accept="application/pdf,image/jpeg,image/png,image/webp"></label>
+      </div><div data-comp-res></div>` : ''}
       <div class="form-grid">
-      ${field('Descrição', 'descricao', l.descricao, { cls: 'c8', attrs: 'required' })}
-      <label class="c4">Categoria<input name="categoria" list="cats" value="${esc(l.categoria || '')}"><datalist id="cats">${cats[tipo].map((c) => `<option value="${esc(c)}">`).join('')}</datalist></label>
-      ${moneyField('Valor', 'valor', l.valor, { cls: 'c4', attrs: 'required' })}
+      ${field('Descrição', 'descricao', l.descricao, { cls: 'c8', attrs: 'required placeholder="O que está sendo pago"' })}
+      <label class="c4">Categoria<select name="categoria">${catOptions(cats.grupos[tipo], l.categoria)}</select></label>
+      <label class="c12" data-cat-nova hidden>Nome da nova categoria<input name="_cat_nova" placeholder="Ex.: Seguro da loja"></label>
+      <div class="c8" id="lf-pessoa"></div>
+      ${field('Nº do documento', 'documento', l.documento || '', { cls: 'c4', attrs: 'placeholder="Nota, boleto, recibo…"' })}
+      ${comVeiculo ? `<label class="c12">Veículo (opcional)<select name="veiculo_id"><option value="">Nenhum — despesa da loja</option>${veics.map((v) => `<option value="${v.id}">${esc([v.marca, v.modelo, v.versao].filter(Boolean).join(' '))}${v.placa ? ' · ' + esc(v.placa) : ''}${v.status === 'vendido' ? ' (vendido)' : ''}</option>`).join('')}</select>
+        <span class="hint" data-veic-hint>Escolha um veículo para lançar como custo dele: entra no custo e no lucro do carro.</span></label>` : ''}
+      ${moneyField('Valor', 'valor', l.id ? (l.valor || 0) - (l.juros || 0) : l.valor, { cls: 'c4', attrs: 'required' })}
+      ${tipo === 'saida' ? moneyField('Juros / multa', 'juros', l.juros || '', { cls: 'c4', hint: '<span data-total></span>' }) : ''}
       ${field('Vencimento', 'vencimento', l.vencimento || today(), { type: 'date', cls: 'c4' })}
       ${selectField('Conta', 'conta_id', contas.map((c) => [c.id, c.nome]), l.conta_id || ((contas.find((c) => c.tipo === 'banco') || contas[0] || {}).id), { cls: 'c4' })}
       ${selectField('Forma', 'forma', { '': '—', ...FORMAS }, l.forma, { cls: 'c4' })}
       ${selectField('Situação', 'status', { pendente: tipo === 'entrada' ? 'A receber' : 'A pagar', pago: tipo === 'entrada' ? 'Recebido' : 'Pago' }, l.status || 'pendente', { cls: 'c4' })}
       ${field('Data do pagamento', 'data_pagamento', l.data_pagamento || today(), { type: 'date', cls: 'c4' })}
+      ${novo ? field('Repetir mensalmente (parcelas)', 'parcelas', 1, { type: 'number', cls: 'c4', attrs: 'min="1" max="60" data-parc', hint: 'Ex.: aluguel 12x, empréstimo 24x.' }) : ''}
       ${tipo === 'saida' ? `<div class="c12" id="func-box" hidden><div style="display:flex;gap:10px;align-items:end">
         ${selectField('Funcionário', 'funcionario_id', funcOpts(funcs), l.funcionario_id || '', { cls: 'grow' }).replace('<label class="grow"', '<label style="flex:1"')}
         <button type="button" class="btn ghost" id="func-novo" style="margin-bottom:14px">${icon('plus')}Novo funcionário</button></div>
         ${funcs.length ? '' : '<p class="hint" style="margin-top:-8px">Nenhum funcionário cadastrado ainda. Clique em Novo funcionário.</p>'}</div>` : ''}
       ${comSocio ? socioBloco(ativos, l) : ''}
-      ${novo ? field('Repetir mensalmente (parcelas)', 'parcelas', 1, { type: 'number', cls: 'c4', attrs: 'min="1" max="60"', hint: 'Ex.: aluguel 12x, empréstimo 24x.' }) : ''}
       ${areaField('Observações', 'observacoes', l.observacoes, { rows: 2 })}</div>`,
     onOpen: (d) => {
       wireSocio(d);
+      const comp = d.querySelector('[data-comp]');
+      if (comp) comp.onchange = () => lerComprovante(d, comp);
+      // fornecedor / quem recebe (opcional), com o + para cadastrar
+      const pcont = d.querySelector('#lf-pessoa');
+      const rotP = tipo === 'saida' ? 'Pagar para (fornecedor, opcional)' : 'Recebido de (opcional)';
+      d._setPessoa = (id) => pessoaPicker(pcont, { name: 'pessoa_id', value: id, label: rotP, required: false, disabled: !!auto });
+      d._setPessoa(l.pessoa_id || null);
+      // categoria: lista em grupos + "Nova categoria…"
+      const cat = d.querySelector('[name=categoria]'), nova = d.querySelector('[data-cat-nova]');
+      const catVal = () => (cat.value === '__nova' ? d.querySelector('[name=_cat_nova]').value.trim() : cat.value);
+      cat.addEventListener('change', () => { nova.hidden = cat.value !== '__nova'; if (!nova.hidden) nova.querySelector('input').focus(); });
+      // juros: mostra o total que sai do caixa
+      const jur = d.querySelector('[name=juros]'), valEl = d.querySelector('[name=valor]');
+      const tot = () => { const t = d.querySelector('[data-total]'); if (!t) return; const j = parseMoney(jur.value); t.textContent = j > 0 ? `Total pago: ${brl(parseMoney(valEl.value) + j)}` : ''; };
+      if (jur) { jur.addEventListener('input', tot); valEl.addEventListener('input', tot); tot(); }
       // "Quem pagou" só faz sentido para conta já paga; a categoria de sócio não leva o campo
-      const st = d.querySelector('[name=status]'), box = d.querySelector('#socio-box'), cat = d.querySelector('[name=categoria]');
-      const sync = () => { if (box) box.hidden = st.value !== 'pago' || CATS_SOCIO.includes(cat.value.trim()); };
+      const st = d.querySelector('[name=status]'), box = d.querySelector('#socio-box');
+      const vsel = d.querySelector('[name=veiculo_id]');
+      const sync = () => { if (box) box.hidden = st.value !== 'pago' || CATS_SOCIO.includes(catVal()) || !!(vsel && vsel.value); };
       st.addEventListener('change', sync); cat.addEventListener('input', sync); sync();
+      // veículo escolhido: vira custo do carro (categorias de custo, sem parcelas)
+      if (vsel) vsel.addEventListener('change', () => {
+        const atual = cat.value;
+        cat.innerHTML = vsel.value ? catOptions([{ grupo: 'Custo do veículo', itens: cats.veiculo }], cats.veiculo.includes(atual) ? atual : '', false) : catOptions(cats.grupos.saida, atual);
+        nova.hidden = true;
+        const parc = d.querySelector('[data-parc]'); if (parc) { parc.value = 1; parc.closest('label').hidden = !!vsel.value; }
+        d.querySelector('[data-veic-hint]').textContent = vsel.value ? 'Vai como custo deste veículo (aba Custos dele) e entra no Contas a pagar.' : 'Escolha um veículo para lançar como custo dele: entra no custo e no lucro do carro.';
+        cat.dispatchEvent(new Event('input')); sync();
+      });
       // categoria de salário: abre a escolha do funcionário e sugere descrição e valor
       const fbox = d.querySelector('#func-box');
       if (fbox) {
         const fsel = fbox.querySelector('[name=funcionario_id]');
-        const syncF = () => { fbox.hidden = !ehSalario(cat.value); };
-        cat.addEventListener('input', syncF); cat.addEventListener('change', syncF); syncF();
+        const syncF = () => { fbox.hidden = !ehSalario(catVal()) || !!(vsel && vsel.value); };
+        cat.addEventListener('input', syncF); cat.addEventListener('change', syncF); if (vsel) vsel.addEventListener('change', syncF); syncF();
         fsel.addEventListener('change', () => {
           const f = funcs.find((x) => String(x.id) === fsel.value);
           if (!f) return;
@@ -104,8 +196,23 @@ export async function lancForm(l, onSaved) {
         };
       }
     },
-    onSubmit: async (d) => {
+    onSubmit: async (d, form) => {
       d.tipo = tipo;
+      if (d.categoria === '__nova') { d.categoria = String(d._cat_nova || '').trim(); if (!d.categoria) throw new Error('Digite o nome da nova categoria.'); }
+      delete d._cat_nova;
+      d.pessoa_id = d.pessoa_id ? Number(d.pessoa_id) : null;
+      if (tipo === 'saida') d.juros = d.juros || 0; else delete d.juros;
+      // custo de veículo: grava pela ficha do carro (aba Custos) e completa o lançamento gerado
+      if (d.veiculo_id) {
+        const quem = d.pessoa_id ? (form.querySelector('#lf-pessoa [role=combobox]').value || '').replace(/ · #\d+$/, '') : '';
+        await post(`/veiculos/${d.veiculo_id}/custos`, {
+          data: d.vencimento || today(), categoria: d.categoria || 'Outros', descricao: d.descricao, fornecedor: quem, valor: (d.valor || 0) + (d.juros || 0), pago: d.status === 'pago',
+          lanc: { conta_id: d.conta_id, forma: d.forma, data_pagamento: d.data_pagamento, pessoa_id: d.pessoa_id, observacoes: d.observacoes, documento: d.documento, juros: d.juros || 0 },
+        });
+        toast('Custo lançado no veículo e no Contas a pagar.'); onSaved && onSaved();
+        return;
+      }
+      delete d.veiculo_id;
       if (CATS_SOCIO.includes(String(d.categoria || '').trim())) { if (d.pago_socio_id !== undefined) d.pago_socio_id = null; }
       limpaSocio(d);
       if (d.funcionario_id !== undefined) {
