@@ -1,4 +1,4 @@
-import { api, get, post, put, del, esc, brl, dt, today, monthStart, monthEnd, modal, confirmDlg, toast, fail, field, moneyField, selectField, areaField, table, pill, icon, FORMAS, MESES, can, moneyInput, parseMoney, pessoaPicker } from '../core.js';
+import { api, get, post, put, del, esc, brl, dt, today, monthStart, monthEnd, modal, confirmDlg, toast, fail, field, moneyField, selectField, areaField, table, pill, icon, ibtn, FORMAS, MESES, can, moneyInput, parseMoney, pessoaPicker } from '../core.js';
 import { setCrumbs } from '../main.js';
 
 let mesOff = 0;
@@ -380,7 +380,7 @@ export async function lancamentos(view, { params }) {
       { label: 'Data', html: (l) => (l.status === 'pago' ? `${dt(l.data_pagamento)}<div class="t2">venc. ${dt(l.vencimento)}</div>` : dt(l.vencimento)) },
       { label: 'Situação', html: (l) => { const s2 = situacao(l, hoje); return s2 === 'pago' ? pill(l.tipo === 'entrada' ? 'Recebido' : 'Pago', 'ok') : s2 === 'vencido' ? pill('Vencido', 'bad') : s2 === 'hoje' ? pill('Vence hoje', 'warn') : pill(l.tipo === 'entrada' ? 'A receber' : 'A pagar', 'info'); } },
       { label: 'Valor', num: true, html: (l) => `<strong class="${l.tipo === 'entrada' ? 'pos' : 'neg'}">${l.tipo === 'saida' ? '– ' : ''}${brl(l.valor)}</strong>` },
-      { label: '', cls: 'nowrap right', html: (l) => `${l.status === 'pendente' ? `<button class="btn sm" data-baixa>${l.tipo === 'entrada' ? 'Receber' : 'Pagar'}</button> ` : `<button class="btn sm ghost" data-estorno>Estornar</button> `}<button class="btn sm ghost" data-ed>Editar</button>${l.custo_id || l.venda_id || l.origem_id || (l.categoria === 'Compra de veículos' && l.veiculo_id) ? '' : ' <button class="btn sm danger" data-rm aria-label="Excluir">×</button>'}` },
+      { label: '', cls: 'nowrap right', html: (l) => `<span class="ib-row">${l.status === 'pendente' ? ibtn('check', l.tipo === 'entrada' ? 'Receber' : 'Pagar', 'data-baixa', 'pri') : ibtn('undo', 'Estornar', 'data-estorno')}${ibtn('edit', 'Editar', 'data-ed')}${l.custo_id || l.venda_id || l.origem_id || (l.categoria === 'Compra de veículos' && l.veiculo_id) ? '<span class="ib-vazio" aria-hidden="true"></span>' : ibtn('trash', 'Excluir', 'data-rm', 'danger')}</span>` },
     ], rows, { empty: 'Nenhum lançamento com estes filtros.', foot: rows.length ? [`${rows.length} lançamento(s)`, '', '', '', '', '', `<strong class="${valor(rows) < 0 ? 'neg' : ''}">${brl(valor(rows))}</strong>`, ''] : null });
     view.querySelectorAll('#cards [data-sit]').forEach((b) => (b.onclick = () => { lf.sit = lf.sit === b.dataset.sit ? '' : b.dataset.sit; load().catch(fail); }));
     view.querySelectorAll('#lst tbody tr').forEach((tr, i) => {

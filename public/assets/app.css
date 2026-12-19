@@ -484,3 +484,14 @@ input.imp-mark,select.imp-mark,textarea.imp-mark{background:#f2fbf5;border-color
 .menu-pop a span{font-size:12px;color:var(--muted)}.menu-pop a:hover{background:var(--chip)}
 @media(max-width:1100px){.av-grid{grid-template-columns:1fr}.av-side{position:static;order:-1}.av-kpis{grid-template-columns:repeat(2,minmax(0,1fr))}}
 @media(max-width:620px){.av-perg{grid-template-columns:1fr}.av-it{grid-template-columns:1fr}.av-it-x{grid-template-columns:1fr}}
+
+/* botões só com ícone (ações de linha) */
+.ib-row{display:inline-flex;gap:4px;vertical-align:middle}
+.ib,.ib-vazio{width:34px;height:34px;flex:none}
+.ib{display:inline-grid;place-items:center;padding:0;border:1px solid var(--line);border-radius:var(--radius-9);background:transparent;color:var(--ink-soft);cursor:pointer}
+.ib svg{width:17px;height:17px;fill:none;stroke:currentColor;stroke-width:1.8;stroke-linecap:round;stroke-linejoin:round}
+.ib:hover{background:var(--outline-hover);color:var(--ink)}
+.ib:focus-visible{outline:2px solid var(--focus);outline-offset:2px}
+.ib.pri{background:var(--gold);border-color:var(--gold);color:var(--ink)}.ib.pri:hover{background:var(--gold-hover)}
+.ib.danger{border-color:#e4b4ae;color:var(--danger)}.ib.danger:hover{background:var(--danger-soft)}
+.dica{position:fixed;z-index:80;transform:translateY(-100%);background:var(--ink);color:#fff;font-size:12.5px;font-weight:600;padding:5px 9px;border-radius:7px;white-space:nowrap;pointer-events:none;box-shadow:0 6px 20px #0000002e}
