@@ -95,12 +95,26 @@ export const ibtn = (ic, label, attrs = '', cls = '') => `<button type="button" 
 // ---------- feedback ----------
 export function toast(msg, err = false) {
   let box = document.querySelector('.toasts');
-  if (!box) { box = document.createElement('div'); box.className = 'toasts'; box.setAttribute('role', 'status'); document.body.append(box); }
+  if (!box) {
+    box = document.createElement('div'); box.className = 'toasts'; box.setAttribute('role', 'status');
+    // popover: entra na camada de cima do navegador, a mesma dos modais (<dialog>), e assim não fica escondido atrás deles
+    if (box.showPopover) box.popover = 'manual';
+    document.body.append(box);
+  }
   const t = document.createElement('div');
   t.className = 'toast' + (err ? ' err' : '');
   t.textContent = msg;
   box.append(t);
-  setTimeout(() => t.remove(), err ? 6000 : 3500);
+  if (box.showPopover) {
+    // reabrir põe o aviso acima do último modal aberto
+    if (box.matches(':popover-open')) box.hidePopover();
+    box.showPopover();
+  } else {
+    // navegador antigo: coloca o aviso dentro do modal aberto
+    const dlg = [...document.querySelectorAll('dialog[open]')].pop();
+    (dlg || document.body).append(box);
+  }
+  setTimeout(() => { t.remove(); if (!box.children.length && box.showPopover && box.matches(':popover-open')) box.hidePopover(); }, err ? 6000 : 3500);
 }
 export const fail = (e) => (e && e.code === 'limite_aporte' ? erroAporte(e.detalhes) : toast(e.message || String(e), true));
 // pop-up de erro (bloqueante, com botão Entendi)
