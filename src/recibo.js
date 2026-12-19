@@ -26,7 +26,9 @@ const SCHEMA = {
     vencimento: { type: ['string', 'null'], description: 'data de vencimento (boletos, faturas de luz/água/internet) no formato AAAA-MM-DD, ou null' },
     ja_pago: { type: 'boolean', description: 'true se o documento comprova pagamento já feito (recibo, cupom, comprovante PIX). false se é uma conta/boleto/fatura ainda a pagar' },
     valor_total: { type: ['number', 'null'], description: 'valor total (pago ou a pagar), em reais, como número (ex.: 1250.5). null se não estiver legível' },
-    fornecedor: { type: ['string', 'null'], description: 'nome da oficina, loja, concessionária de energia, posto ou prestador' },
+    fornecedor: { type: ['string', 'null'], description: 'quem RECEBE o dinheiro: oficina, loja, concessionária de energia, posto ou prestador. Em comprovante de PIX, TED, transferência ou boleto pago, é o recebedor/favorecido/destinatário, NUNCA o pagador/origem (o pagador é a própria loja)' },
+    pagador: { type: ['string', 'null'], description: 'em comprovante de PIX, TED, transferência ou boleto pago: nome de quem pagou (origem/remetente/pagador), ou null' },
+    recebedor: { type: ['string', 'null'], description: 'em comprovante de PIX, TED, transferência ou boleto pago: nome de quem recebeu (destino/favorecido/recebedor/beneficiário), ou null' },
     descricao: { type: 'string', description: 'resumo curto do que foi comprado, feito ou cobrado, em português (máx. 120 caracteres)' },
     categoria: { type: 'string', enum: CATEGORIAS, description: 'categoria do custo, quando tipo = custo_veiculo' },
     categoria_despesa: { type: 'string', enum: CATS_DESPESA, description: 'categoria da despesa, quando tipo = despesa_loja' },
@@ -34,7 +36,7 @@ const SCHEMA = {
     confianca: { type: 'string', enum: ['alta', 'media', 'baixa'], description: 'quão seguro está dos valores lidos' },
     observacao: { type: ['string', 'null'], description: 'aviso curto ao usuário se algo estiver ilegível, ambíguo ou se o veículo não foi identificado' },
   },
-  required: ['e_recibo', 'tipo', 'placa', 'veiculo_id', 'data', 'vencimento', 'ja_pago', 'valor_total', 'fornecedor', 'descricao', 'categoria', 'categoria_despesa', 'forma_pagamento', 'confianca', 'observacao'],
+  required: ['e_recibo', 'tipo', 'placa', 'veiculo_id', 'data', 'vencimento', 'ja_pago', 'valor_total', 'fornecedor', 'pagador', 'recebedor', 'descricao', 'categoria', 'categoria_despesa', 'forma_pagamento', 'confianca', 'observacao'],
   additionalProperties: false,
 };
 
@@ -43,6 +45,8 @@ Extraia os dados do documento anexo. Regras:
 - Decida se é custo de um veículo do estoque (custo_veiculo) ou despesa da loja (despesa_loja). Conta de luz, água, internet, aluguel, salário e impostos da empresa são despesa_loja.
 - valor_total é o total (depois de descontos). Não some itens se o total estiver impresso.
 - Datas brasileiras vêm como DD/MM/AAAA: converta para AAAA-MM-DD. Hoje é {{HOJE}}.
+- Fornecedor é sempre quem RECEBE o dinheiro. Em comprovante de PIX, TED, transferência ou boleto pago, o fornecedor é o recebedor (destino, favorecido, beneficiário), nunca o pagador (origem), que é a própria loja ou um sócio.
+- Na descrição de um comprovante, diga o que foi pago e para quem (ex.: "PIX para Fulano"), e não apenas "Comprovante de transferência".
 - Preencha categoria (custo) e categoria_despesa (despesa) sempre; o sistema usa a que corresponder ao tipo.
 - Não invente: se um campo não estiver legível, use null e explique em observacao.
 - Se não for um recibo/comprovante/conta, marque e_recibo como false.`;
@@ -102,6 +106,12 @@ async function lerRecibo(file, { comEstoque = false } = {}) {
     d.valor_total = Number(d.valor_total) > 0 ? Math.round(Number(d.valor_total) * 100) / 100 : null;
     if (d.vencimento && !/^\d{4}-\d{2}-\d{2}$/.test(d.vencimento)) d.vencimento = null;
     if (!CATS_DESPESA.includes(d.categoria_despesa)) d.categoria_despesa = 'Outras despesas';
+    // fornecedor é quem recebe: se a IA pôs o pagador (ou a própria loja), troca pelo recebedor do comprovante
+    const norm = (x) => String(x || '').normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase().replace(/[^a-z0-9]/g, '');
+    const st = getSettings();
+    const daLoja = (x) => !!norm(x) && [st.empresa_nome, st.razao_social, d.pagador].some((n) => norm(n) && (norm(n) === norm(x) || norm(n).includes(norm(x)) || norm(x).includes(norm(n))));
+    if (d.recebedor && (!d.fornecedor || daLoja(d.fornecedor))) d.fornecedor = d.recebedor;
+    else if (d.fornecedor && daLoja(d.fornecedor)) d.fornecedor = null;
     // confere o veículo no sistema: a placa lida manda; a sugestão da IA só vale se o id existir na lista
     d.veiculo = null; d.veiculo_motivo = null;
     if (comEstoque) {
