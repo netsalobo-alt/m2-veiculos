@@ -7,7 +7,7 @@ const { relatorioPDF } = require('./pdf');
 // categorias de saída em grupos (o formulário mostra assim); as de "Veículos e vendas" e "Sócios" costumam nascer sozinhas
 const GRUPOS_SAIDA = [
   ['Despesas da loja', ['Aluguel', 'Água, luz e internet', 'Telefone', 'Manutenção da loja', 'Limpeza e copa', 'Material de escritório', 'Combustível', 'Estacionamento', 'Marketing e anúncios', 'Despachante / documentação', 'Impostos e taxas', 'Tarifas bancárias', 'Outras despesas']],
-  ['Pessoal', ['Salários e encargos', 'Pró-labore', 'Vale-transporte', 'Vale-refeição', 'Comissões']],
+  ['Pessoal', ['Salários e encargos', 'Adiantamento salarial', 'Pró-labore', 'Vale-transporte', 'Vale-refeição', 'Comissões']],
   ['Financeiro', ['Juros e multas', 'Empréstimos e financiamentos']],
   ['Veículos e vendas', ['Compra de veículos', 'Custos de veículos', 'Repasse a consignante']],
   ['Sócios', ['Repasse a sócios', 'Restituição a sócios']],
@@ -95,7 +95,7 @@ function relSocios(de, ate) {
 // Vendas pela data da venda (receita, custo do carro e comissão); despesas e outras receitas pelo vencimento.
 // Movimentos de sócios, compras/custos de veículos (já no custo dos vendidos) e empréstimos ficam fora.
 const GRUPOS_DESPESA = [
-  ['pessoal', 'Pessoal', ['Salários e encargos', 'Pró-labore']],
+  ['pessoal', 'Pessoal', ['Salários e encargos', 'Adiantamento salarial', 'Pró-labore']],
   ['ocupacao', 'Ocupação e estrutura', ['Aluguel', 'Água, luz e internet', 'Manutenção da loja']],
   ['comercial', 'Comercial e marketing', ['Marketing e anúncios']],
   ['impostos', 'Impostos e taxas', ['Impostos e taxas']],

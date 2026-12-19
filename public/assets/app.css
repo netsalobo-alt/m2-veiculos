@@ -526,3 +526,29 @@ input.imp-mark,select.imp-mark,textarea.imp-mark{background:#f2fbf5;border-color
 }
 @media(max-width:860px){.top .side-tg{display:none}.side-tip{display:none}}
 @media(prefers-reduced-motion:reduce){.shell,.top .side-tg .seta{transition:none}}
+
+/* ---------- funcionários: extrato do mês ---------- */
+.fol-h{display:flex;align-items:center;gap:12px;flex-wrap:wrap;margin-bottom:6px}
+.fol-h h2{margin:0}.fol-h .sp,.fol-acts .sp{flex:1}
+.fol-nav{display:inline-flex;align-items:center;gap:8px}.fol-nav .ib{width:34px;height:34px;font-size:22px;line-height:1;padding-bottom:3px}.fol-nav strong{min-width:132px;text-align:center;font-size:15px}
+.fol-l{display:flex;justify-content:space-between;align-items:center;gap:12px;padding:10px 0;border-bottom:1px solid var(--line-card)}
+.fol-l>span:first-child{display:flex;flex-direction:column;gap:2px}
+.fol-l small{font-size:12.5px;color:var(--muted)}
+.fol-v{display:inline-flex;align-items:center;gap:10px}
+.fol-v>strong{white-space:nowrap;font-variant-numeric:tabular-nums;min-width:110px;text-align:right}
+.fol-v>strong.menos{color:var(--danger)}.fol-v>strong.mais{color:var(--ok)}
+.fol-v .ib{width:30px;height:30px}.fol-v .ib svg{width:15px;height:15px}
+.fol-l.pend>span:first-child{color:var(--muted)}
+.fol-l.sub{border-top:1px solid var(--ink)}.fol-l.sub>span:first-child{font-weight:650}
+.fol-l.fim{border-top:2px solid var(--ink);border-bottom:0;margin-top:2px;padding-top:12px}
+.fol-l.fim>span:first-child{font-weight:750;font-size:16px}.fol-l.fim .fol-v>strong{font-size:20px}
+.fol-l.fim.warn .fol-v>strong{color:var(--gold-text)}.fol-l.fim.ok .fol-v>strong{color:var(--ok)}
+.fol-com{margin-top:18px;background:var(--bg);border-radius:var(--radius-10);padding:4px 16px 6px}
+.fol-com h3{font-size:13.5px;margin:12px 0 2px}.fol-com h3 small{font-weight:500;color:var(--muted);margin-left:6px}
+.fol-com .fol-l:last-child{border-bottom:0}
+.fol-acts{display:flex;gap:10px;align-items:center;flex-wrap:wrap;margin-top:16px}
+.fol-calc{background:var(--bg);border-radius:var(--radius-10);padding:10px 16px;align-self:start}
+.fol-calc>div{display:flex;justify-content:space-between;gap:10px;padding:4px 0;font-size:13.5px}
+.fol-calc>div strong{font-variant-numeric:tabular-nums}
+.fol-calc .tot{border-top:1px solid var(--ink);margin-top:4px;padding-top:8px;font-weight:700;font-size:15px}
+@media(max-width:600px){.fol-v>strong{min-width:0}.fol-nav strong{min-width:0}}

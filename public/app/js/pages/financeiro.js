@@ -247,7 +247,7 @@ function contasDlg(onSaved) {
 
 // campo "Quem pagou" (loja ou um sócio) e o que fazer com o valor: somar aos aportes ou restituir
 const CATS_SOCIO = ['Repasse a sócios', 'Restituição a sócios'];
-const ehSalario = (c) => /sal[aá]rio/i.test(String(c || ''));
+const ehSalario = (c) => /sal[aá]ri/i.test(String(c || '')); // Salários e encargos, Adiantamento salarial
 const podeSocio = (l) => (l.tipo || 'saida') === 'saida' && !CATS_SOCIO.includes(l.categoria) && !l.origem_id && can('custos');
 function socioBloco(ativos, l = {}) {
   if (!ativos.length) return '';
