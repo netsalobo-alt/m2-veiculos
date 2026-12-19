@@ -62,8 +62,35 @@ export const ICONS = {
   globe: '<circle cx="12" cy="12" r="9"/><path d="M3 12h18M12 3a14 14 0 0 1 0 18M12 3a14 14 0 0 0 0 18"/>',
   link: '<path d="M10 13a5 5 0 0 0 7.5.5l3-3a5 5 0 0 0-7-7l-1.7 1.7"/><path d="M14 11a5 5 0 0 0-7.5-.5l-3 3a5 5 0 0 0 7 7l1.7-1.7"/>',
   csv: '<path d="M14 3H6a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V9z"/><path d="M14 3v6h6M8 13h8M8 17h8M12 11v8"/>',
+  edit: '<path d="M4 20h4L19 9a2.8 2.8 0 0 0-4-4L4 16z"/><path d="m13.5 6.5 4 4"/>',
+  trash: '<path d="M4 7h16M10 11v6M14 11v6M6 7l1 12a2 2 0 0 0 2 2h6a2 2 0 0 0 2-2l1-12M9 7V4h6v3"/>',
+  undo: '<path d="M9 14 4 9l5-5"/><path d="M4 9h11a5 5 0 0 1 0 10h-3"/>',
+  check: '<path d="m5 12.5 4.5 4.5L19 7.5"/>',
 };
 export const icon = (n) => `<svg viewBox="0 0 24 24" aria-hidden="true">${ICONS[n] || ''}</svg>`;
+
+// botão só com ícone: o nome aparece na dica ao passar o mouse e é lido pelo leitor de tela
+export const ibtn = (ic, label, attrs = '', cls = '') => `<button type="button" class="ib${cls ? ' ' + cls : ''}" ${attrs} aria-label="${esc(label)}" data-dica="${esc(label)}">${icon(ic)}</button>`;
+(function dicas() {
+  if (typeof document === 'undefined') return;
+  let el = null;
+  const mostrar = (e) => {
+    const b = e.target.closest && e.target.closest('[data-dica]');
+    if (!b) return;
+    if (!el) { el = document.createElement('div'); el.className = 'dica'; el.setAttribute('role', 'tooltip'); document.body.append(el); }
+    el.textContent = b.dataset.dica;
+    const r = b.getBoundingClientRect();
+    el.hidden = false;
+    const w = el.offsetWidth;
+    el.style.left = `${Math.max(8, Math.min(innerWidth - w - 8, r.left + r.width / 2 - w / 2))}px`;
+    el.style.top = `${r.top - 8}px`;
+  };
+  const esconder = (e) => { if (el && (!e.relatedTarget || !e.relatedTarget.closest || !e.relatedTarget.closest('[data-dica]'))) el.hidden = true; };
+  document.addEventListener('mouseover', mostrar); document.addEventListener('focusin', mostrar);
+  document.addEventListener('mouseout', esconder); document.addEventListener('focusout', esconder);
+  document.addEventListener('scroll', () => { if (el) el.hidden = true; }, true);
+  document.addEventListener('click', () => { if (el) el.hidden = true; }, true);
+})();
 
 // ---------- feedback ----------
 export function toast(msg, err = false) {
