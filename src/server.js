@@ -149,6 +149,7 @@ require('./routes-contas-fixas').rotas(api, can);
 require('./routes-funcionarios')(api, can);
 require('./routes-preparacao').rotas(api, can);
 require('./routes-entrada')(api, can);
+require('./routes-avaliacoes')(api, can);
 require('./certificado').rotas(api, can);
 require('./recibo').rotas(api, can);
 require('./fiscal').rotas(api, can);
@@ -164,6 +165,7 @@ app.use('/api', (err, req, res, next) => {
 const PUB = path.join(__dirname, '..', 'public');
 app.use('/uploads/anexos', (req, res) => res.status(404).end()); // anexos só pela API, com login
 app.use('/uploads/fiscal', (req, res) => res.status(404).end()); // XML/DANFE só pela API, com login
+app.use('/uploads/avaliacoes', (req, res) => res.status(404).end()); // fotos de avaliação só pela API, com login
 app.use('/uploads', express.static(path.join(DATA_DIR, 'uploads'), { maxAge: '7d' }));
 app.use(express.static(PUB, { extensions: ['html'] }));
 app.get('/assinar/:token', (req, res) => res.sendFile(path.join(PUB, 'assinar.html')));
