@@ -295,17 +295,22 @@ const clean = (d) => { delete d._opc_outros; if (d.numero_motor) d.numero_motor 
 
 export async function novo(view) {
   setCrumbs('Estoque', 'Cadastrar veículo');
+  // veio de uma avaliação comprada: dados já preenchidos e, ao salvar, a avaliação fica ligada ao veículo
+  let pre = null;
+  try { pre = JSON.parse(sessionStorage.getItem('m2_prefill_veiculo') || 'null'); } catch { pre = null; }
+  sessionStorage.removeItem('m2_prefill_veiculo');
   view.innerHTML = `<div class="ph"><div><p class="eyebrow">ESTOQUE</p><h1>Cadastrar veículo</h1><p>Preencha à mão ou importe os dados de um documento.</p></div>
     <div class="acts"><div class="menu-wrap"><button type="button" class="btn ghost" id="imp-btn" aria-haspopup="true" aria-expanded="false">${icon('doc')}Importar ▾</button>
       <div class="menu-pop" id="imp-menu" hidden role="menu">
         <button type="button" role="menuitem" data-imp="documento"><strong>CRLV-e ou ATPV-e</strong><span>PDF ou foto do documento · leitura por IA</span></button>
         <button type="button" role="menuitem" data-imp="xml"><strong>XML da NF-e</strong><span>Arquivo .xml da nota de compra</span></button>
       </div></div></div></div>
-    <div id="imp-res"></div>
-    <form id="fv" novalidate>${veiculoForm()}<div class="savebar"><a class="btn ghost" href="#/estoque">Cancelar</a><button class="btn" type="submit">${icon('plus')}Salvar veículo</button></div></form>
+    <div id="imp-res">${pre ? `<div class="alert info">Dados trazidos da <a href="#/avaliacao/${pre.avaliacao_id}">avaliação nº ${pre.avaliacao_id}</a>. Confira, complete a compra e salve.</div>` : ''}</div>
+    <form id="fv" novalidate>${veiculoForm(pre ? { ...pre, avaliacao_id: undefined } : {})}<div class="savebar"><a class="btn ghost" href="#/estoque">Cancelar</a><button class="btn" type="submit">${icon('plus')}Salvar veículo</button></div></form>
     <input type="file" id="imp-file" hidden>`;
   const f = view.querySelector('#fv');
-  wireForm(f);
+  wireForm(f, pre || {});
+  if (pre && pre.fipe_valor) { f.querySelector('[name=_fipe_valor]').value = pre.fipe_valor; f.querySelector('[name=_fipe_codigo]').value = pre.fipe_codigo || ''; }
   let pessoaNova = null; // fornecedor vindo do documento que ainda não está cadastrado
   const menu = view.querySelector('#imp-menu'), mb = view.querySelector('#imp-btn'), arq = view.querySelector('#imp-file');
   const fecha = () => { menu.hidden = true; mb.setAttribute('aria-expanded', 'false'); };
@@ -339,6 +344,7 @@ export async function novo(view) {
       delete d._cad_forn;
       const r = await post('/veiculos', d);
       await salvarFipePlaca(r.id, d);
+      if (pre) await put(`/avaliacoes/${pre.avaliacao_id}`, { veiculo_id: r.id }).catch(() => {});
       toast('Veículo cadastrado.');
       location.hash = `#/veiculo/${r.id}`;
     } catch (err) { fail(err); }
