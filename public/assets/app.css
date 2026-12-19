@@ -495,3 +495,34 @@ input.imp-mark,select.imp-mark,textarea.imp-mark{background:#f2fbf5;border-color
 .ib.pri{background:var(--gold);border-color:var(--gold);color:var(--ink)}.ib.pri:hover{background:var(--gold-hover)}
 .ib.danger{border-color:#e4b4ae;color:var(--danger)}.ib.danger:hover{background:var(--danger-soft)}
 .dica{position:fixed;z-index:80;transform:translateY(-100%);background:var(--ink);color:#fff;font-size:12.5px;font-weight:600;padding:5px 9px;border-radius:7px;white-space:nowrap;pointer-events:none;box-shadow:0 6px 20px #0000002e}
+/* menu lateral recolhido: só ícones */
+.shell{transition:grid-template-columns .2s ease}
+.side .logo .logo-mini,.side .me .me-ini{display:none}
+.side .me button svg{display:none}
+.top .side-tg{display:grid;place-items:center;width:36px;height:36px;margin-left:-10px;border:0;background:none;border-radius:var(--radius-9);color:var(--muted);cursor:pointer}
+.top .side-tg:hover{background:var(--outline-hover);color:var(--ink)}
+.top .side-tg svg{width:20px;height:20px;fill:none;stroke:currentColor;stroke-width:1.7;stroke-linecap:round;stroke-linejoin:round}
+.top .side-tg .seta{transition:transform .2s;transform-origin:14.5px 12px}
+.shell.mini .top .side-tg .seta{transform:scaleX(-1)}
+.side-tip{position:fixed;z-index:60;transform:translateY(-50%);background:var(--ink);color:#fff;font-size:12.5px;font-weight:600;padding:6px 10px;border-radius:8px;white-space:nowrap;pointer-events:none;box-shadow:0 6px 20px #0000002e}
+.side-tip::before{content:"";position:absolute;left:-4px;top:50%;width:8px;height:8px;background:inherit;transform:translateY(-50%) rotate(45deg)}
+@media(min-width:861px){
+  .shell.mini{--side:76px}
+  .shell.mini .side{padding:20px 10px;overflow-x:hidden}
+  .shell.mini .side .logo{padding:2px 0 18px;display:flex;justify-content:center}
+  .shell.mini .side .logo .logo-full{display:none}
+  .shell.mini .side .logo .logo-mini{display:block;width:46px}
+  .shell.mini .side .grp{font-size:0;padding:0;margin:10px 12px;height:1px;background:#2a2a2e}
+  .shell.mini .side a{justify-content:center;padding:11px 0;position:relative}
+  .shell.mini .side a>span{display:none}
+  .shell.mini .side a .count{position:absolute;top:3px;right:9px;margin:0;font-size:10px;padding:0 5px;min-width:17px;text-align:center;line-height:16px}
+  .shell.mini .side .me{padding:14px 0 0;display:flex;flex-direction:column;align-items:center;gap:10px}
+  .shell.mini .side .me>strong,.shell.mini .side .me>span{display:none}
+  .shell.mini .side .me .me-ini{display:grid;place-items:center;width:34px;height:34px;border-radius:50%;background:#26231c;color:var(--gold-hover);font-size:12.5px;font-weight:750}
+  .shell.mini .side .me .row{flex-direction:column;margin:0;gap:6px;width:100%}
+  .shell.mini .side .me button{display:grid;place-items:center;padding:8px 0}
+  .shell.mini .side .me button>span{display:none}
+  .shell.mini .side .me button svg{display:block;width:17px;height:17px;fill:none;stroke:currentColor;stroke-width:1.7;stroke-linecap:round;stroke-linejoin:round}
+}
+@media(max-width:860px){.top .side-tg{display:none}.side-tip{display:none}}
+@media(prefers-reduced-motion:reduce){.shell,.top .side-tg .seta{transition:none}}

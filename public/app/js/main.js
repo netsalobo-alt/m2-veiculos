@@ -68,25 +68,77 @@ const ROUTES = [
   [/^\/socio\/(\d+)$/, 'socios', 'detail'],
 ];
 
+// ---------------------------------------------------------------- menu lateral recolhível
+const SVG_PAINEL = '<svg viewBox="0 0 24 24" aria-hidden="true"><rect x="3" y="4" width="18" height="16" rx="2.5"/><path d="M9 4v16"/><path class="seta" d="M15.5 10 13.5 12l2 2"/></svg>';
+const SVG_CHAVE = '<svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="8" cy="15" r="4"/><path d="m11 12 9-9M17 6l3 3M15 8l2 2"/></svg>';
+const SVG_SAIR = '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M15 4h3a2 2 0 0 1 2 2v12a2 2 0 0 1-2 2h-3M10 17l-5-5 5-5M5 12h11"/></svg>';
+const iniciais = (n) => String(n || '?').trim().split(/\s+/).filter(Boolean).slice(0, 2).map((p) => p[0]).join('').toUpperCase();
+const PREF_MENU = 'm2_menu';
+
+function menuRecolhivel() {
+  const shell = document.querySelector('.shell'), btn = document.getElementById('btn-side');
+  // sem escolha salva, recolhe sozinho em telas menores (notebook)
+  const auto = () => window.matchMedia('(max-width: 1279px)').matches;
+  const aplicar = () => {
+    const pref = localStorage.getItem(PREF_MENU);
+    const mini = pref ? pref === 'mini' : auto();
+    shell.classList.toggle('mini', mini);
+    btn.setAttribute('aria-expanded', String(!mini));
+    btn.setAttribute('aria-label', mini ? 'Expandir menu' : 'Recolher menu');
+    btn.title = (mini ? 'Expandir menu' : 'Recolher menu') + ' ( [ )';
+  };
+  const alternar = () => { localStorage.setItem(PREF_MENU, shell.classList.contains('mini') ? 'cheio' : 'mini'); aplicar(); dica.hidden = true; };
+  btn.onclick = alternar;
+  window.matchMedia('(max-width: 1279px)').addEventListener('change', aplicar);
+  document.addEventListener('keydown', (e) => {
+    if (e.key !== '[' || e.ctrlKey || e.metaKey || e.altKey) return;
+    const t = e.target;
+    if (t.closest && t.closest('input,textarea,select,[contenteditable=""],[contenteditable=true],dialog')) return;
+    e.preventDefault(); alternar();
+  });
+
+  // dica com o nome do item quando o menu está só com ícones
+  const dica = document.createElement('div');
+  dica.className = 'side-tip'; dica.hidden = true; dica.setAttribute('role', 'tooltip');
+  document.body.appendChild(dica);
+  const side = document.getElementById('side');
+  const mostrar = (e) => {
+    const el = e.target.closest && e.target.closest('[data-tip]');
+    if (!el || !shell.classList.contains('mini') || window.innerWidth <= 860) return;
+    const r = el.getBoundingClientRect();
+    const n = el.querySelector('.count:not([hidden])');
+    dica.textContent = el.dataset.tip + (n && n.textContent ? ` (${n.textContent})` : '');
+    dica.style.top = `${r.top + r.height / 2}px`; dica.style.left = `${r.right + 12}px`;
+    dica.hidden = false;
+  };
+  const esconder = () => { dica.hidden = true; };
+  side.addEventListener('mouseover', mostrar); side.addEventListener('focusin', mostrar);
+  side.addEventListener('mouseleave', esconder); side.addEventListener('focusout', esconder);
+  side.addEventListener('scroll', esconder, { passive: true });
+  aplicar();
+}
+
 function layout() {
   const u = state.user;
   document.body.innerHTML = `<div class="shell">
     <aside class="side" id="side">
-      <a class="logo" href="#/" aria-label="M2 Seminovos — painel"><img src="/assets/m2-logo.svg" alt="M2 Seminovos"></a>
+      <a class="logo" href="#/" aria-label="M2 Seminovos — painel"><img class="logo-full" src="/assets/m2-logo.svg" alt="M2 Seminovos"><img class="logo-mini" src="/assets/m2-simbolo.svg" alt="M2 Seminovos"></a>
       <nav aria-label="Menu do sistema">${NAV.filter((n) => n.grp || !n.perm || u.perms.includes(n.perm)).map((n) => n.grp
         ? `<div class="grp">${esc(n.grp)}</div>`
-        : `<a href="${n.href}" data-page="${n.page}">${icon(n.icon)}<span>${esc(n.label)}</span>${n.count ? `<b class="count" data-count="${n.count}" hidden></b>` : ''}</a>`).join('')
+        : `<a href="${n.href}" data-page="${n.page}" data-tip="${esc(n.label)}">${icon(n.icon)}<span>${esc(n.label)}</span>${n.count ? `<b class="count" data-count="${n.count}" hidden></b>` : ''}</a>`).join('')
         .replace(/<div class="grp">[^<]*<\/div>(?=<div class="grp">|$)/g, '')}</nav>
-      <div class="me"><strong>${esc(u.nome)}</strong><span>${esc(PERFIS[u.perfil] || u.perfil)} · ${esc(u.email)}</span>
-        <div class="row"><button type="button" id="btn-senha">Trocar senha</button><button type="button" id="btn-sair">Sair</button></div></div>
+      <div class="me"><b class="me-ini" aria-hidden="true">${esc(iniciais(u.nome))}</b><strong>${esc(u.nome)}</strong><span>${esc(PERFIS[u.perfil] || u.perfil)} · ${esc(u.email)}</span>
+        <div class="row"><button type="button" id="btn-senha" data-tip="Trocar senha">${SVG_CHAVE}<span>Trocar senha</span></button><button type="button" id="btn-sair" data-tip="Sair">${SVG_SAIR}<span>Sair</span></button></div></div>
     </aside>
     <div class="main">
       <header class="top"><button class="menu" type="button" aria-label="Abrir menu" id="btn-menu">☰</button>
+        <button class="side-tg" type="button" id="btn-side" aria-controls="side">${SVG_PAINEL}</button>
         <div class="crumbs" id="crumbs"></div><div class="spacer"></div>
         <a class="site-link" href="/" target="_blank" rel="noopener">Ver site ↗</a></header>
       <main class="content" id="view" tabindex="-1"></main>
     </div></div>`;
   document.getElementById('btn-menu').onclick = () => document.getElementById('side').classList.toggle('open');
+  menuRecolhivel();
   document.getElementById('btn-sair').onclick = async () => { await post('/logout'); location.href = '/login'; };
   document.getElementById('btn-senha').onclick = () => modal({
     title: 'Trocar senha',
