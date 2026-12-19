@@ -273,6 +273,31 @@ db.exec(`CREATE TABLE IF NOT EXISTS funcionarios (
   salario REAL DEFAULT 0, admissao TEXT, demissao TEXT, observacoes TEXT,
   ativo INTEGER NOT NULL DEFAULT 1, criado_em TEXT DEFAULT (datetime('now','localtime'))
 );`);
+// usuário do sistema ligado ao funcionário (as comissões das vendas dele entram no extrato do mês)
+if (!db.prepare('PRAGMA table_info(funcionarios)').all().some((c) => c.name === 'user_id')) db.exec('ALTER TABLE funcionarios ADD COLUMN user_id INTEGER REFERENCES users(id) ON DELETE SET NULL');
+// extrato mensal do funcionário: vales (um por mês de desconto), descontos e acréscimos, por competência (AAAA-MM)
+db.exec(`CREATE TABLE IF NOT EXISTS folha_itens (
+  id INTEGER PRIMARY KEY,
+  funcionario_id INTEGER NOT NULL REFERENCES funcionarios(id) ON DELETE CASCADE,
+  competencia TEXT NOT NULL,
+  tipo TEXT NOT NULL CHECK (tipo IN ('vale','desconto','acrescimo')),
+  descricao TEXT, valor REAL NOT NULL,
+  lancamento_id INTEGER REFERENCES lancamentos(id) ON DELETE CASCADE,
+  parcela INTEGER, parcelas INTEGER,
+  folha_origem_id INTEGER, -- desconto que veio do fechamento de outro mês (vale maior que o salário)
+  criado_por INTEGER REFERENCES users(id), criado_em TEXT DEFAULT (datetime('now','localtime'))
+);
+CREATE INDEX IF NOT EXISTS ix_folha_itens ON folha_itens(funcionario_id, competencia);
+CREATE TABLE IF NOT EXISTS folhas (
+  id INTEGER PRIMARY KEY,
+  funcionario_id INTEGER NOT NULL REFERENCES funcionarios(id) ON DELETE CASCADE,
+  competencia TEXT NOT NULL,
+  salario REAL NOT NULL DEFAULT 0, acrescimos REAL DEFAULT 0, descontos REAL DEFAULT 0, vales REAL DEFAULT 0,
+  liquido REAL DEFAULT 0, valor_lancado REAL DEFAULT 0,
+  lancamento_id INTEGER REFERENCES lancamentos(id) ON DELETE SET NULL,
+  fechado_por INTEGER REFERENCES users(id), fechado_em TEXT DEFAULT (datetime('now','localtime')),
+  UNIQUE (funcionario_id, competencia)
+);`);
 // contas fixas (aluguel, luz, salários...): geram uma conta a pagar por mês
 db.exec(`CREATE TABLE IF NOT EXISTS contas_fixas (
   id INTEGER PRIMARY KEY,
