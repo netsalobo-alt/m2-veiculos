@@ -4,7 +4,8 @@ import { gerarDocumento } from './documentos.js';
 
 const per = { de: monthStart(), ate: today(), q: '' };
 
-export async function list(view) {
+export async function list(view, { params = {} } = {}) {
+  if (params.de && params.ate) Object.assign(per, { de: params.de, ate: params.ate, q: '' });
   setCrumbs('Vendas');
   view.innerHTML = `<div class="ph"><div><p class="eyebrow">COMERCIAL</p><h1>Vendas</h1><p>Vendas registradas, formas de pagamento e documentos.</p></div>
     <div class="acts"><a class="btn" href="#/vendas/nova">${icon('plus')}Nova venda</a></div></div>

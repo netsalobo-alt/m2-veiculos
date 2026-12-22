@@ -553,3 +553,35 @@ input.imp-mark,select.imp-mark,textarea.imp-mark{background:#f2fbf5;border-color
 .fol-calc>div strong{font-variant-numeric:tabular-nums}
 .fol-calc .tot{border-top:1px solid var(--ink);margin-top:4px;padding-top:8px;font-weight:700;font-size:15px}
 @media(max-width:600px){.fol-v>strong{min-width:0}.fol-nav strong{min-width:0}}
+
+/* painel: cartões que abrem o relatório de onde o número veio */
+.kpi-go{position:relative;transition:border-color .15s,box-shadow .15s}
+.kpi-go:hover{border-color:var(--ink);box-shadow:0 6px 20px #0000000f}
+.kpi-go .kpi-a{color:inherit;text-decoration:none;display:flex;justify-content:space-between;gap:8px}
+.kpi-go .kpi-a::before{content:"";position:absolute;inset:0;border-radius:var(--radius-16)}
+.kpi-go .kpi-a:focus-visible{outline:none}.kpi-go .kpi-a:focus-visible::before{outline:3px solid var(--focus);outline-offset:2px}
+.kpi-go .kpi-a i{font-style:normal;font-size:17px;line-height:1}
+.kpi-go .s a{position:relative}
+.kpi.dark.kpi-go:hover{border-color:var(--gold)}
+.chart.go .col{cursor:pointer}
+/* lucro bruto: conta aberta por venda */
+.luc-abre{background:none;border:0;padding:0;font:inherit;color:inherit;text-align:left;cursor:pointer;display:flex;gap:10px;align-items:center}
+.luc-abre .t1,.luc-abre .t2{display:block}
+.luc-abre i{font-style:normal;font-size:20px;line-height:1;color:var(--muted);transition:transform .15s}
+.luc-abre[aria-expanded=true] i{transform:rotate(90deg)}
+.luc-lin>td{background:var(--bg)}
+.luc-det{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:14px;white-space:normal}
+.luc-det section{background:var(--surface);border:1px solid var(--line-card);border-radius:var(--radius-10);padding:14px 16px}
+.luc-det h3{font-size:14px;margin:0 0 6px}.luc-det .btn{margin-top:12px}
+.luc-det .kv small{display:block;font-size:11.5px;color:var(--muted)}
+.luc-conf{list-style:none;margin:0;padding:0}
+.luc-conf li{display:flex;flex-wrap:wrap;gap:8px;align-items:center;padding:9px 0;border-top:1px solid var(--line-card)}
+.luc-conf .pill{white-space:normal}
+@media(max-width:900px){.luc-det{grid-template-columns:minmax(0,1fr)}}
+/* no celular: só veículo e lucro na linha; o resto está na conta aberta */
+@media(max-width:640px){
+  .cg-box{padding:12px}.cg-box strong{font-size:16px}
+  .luc-eq .cg-box.dark{grid-column:1/-1}
+  .luc th:nth-child(n+2):nth-child(-n+6),.luc tr:not(.luc-lin)>td:nth-child(n+2):nth-child(-n+6){display:none}
+  .luc-lin>td{padding:10px}
+}

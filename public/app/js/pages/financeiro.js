@@ -309,7 +309,10 @@ const situacao = (l, hoje) => (l.status === 'pago' ? 'pago' : l.vencimento < hoj
 
 export async function lancamentos(view, { params }) {
   setCrumbs('Financeiro', 'Contas a pagar e receber');
-  if (params.status === 'vencido') Object.assign(lf, { tipo: 'todos', per: 'todo', sit: 'vencido' });
+  const limpo = { q: '', cat: '', conta: '', forma: '' };
+  if (params.status === 'vencido') Object.assign(lf, limpo, { tipo: 'todos', per: 'todo', sit: 'vencido' });
+  // do painel: tudo que está em aberto até a data (inclui vencidos)
+  if (params.aberto && ['entrada', 'saida'].includes(params.tipo)) Object.assign(lf, limpo, { tipo: params.tipo, per: 'custom', de: '', ate: params.aberto, sit: 'aberto' });
   const [cats, contas] = await Promise.all([get('/financeiro/categorias'), get('/contas')]);
   const TIPOS = [['saida', 'A pagar'], ['entrada', 'A receber'], ['todos', 'Todos']];
   const PERS = [['hoje', 'Hoje'], ['semana', 'Esta semana'], ['passado', 'Mês passado'], ['mes', 'Este mês'], ['proximo', 'Próximo mês'], ['todo', 'Todo o período'], ['custom', 'Escolha o período']];
@@ -340,14 +343,15 @@ export async function lancamentos(view, { params }) {
   const fecharMenu = () => { menu.hidden = true; pbtn.setAttribute('aria-expanded', 'false'); };
   const load = async () => {
     const per = periodo();
-    view.querySelector('#p-lbl').textContent = per.label;
+    view.querySelector('#p-lbl').textContent = lf.sit === 'aberto' ? `Em aberto até ${dt(per.ate)}` : per.label;
     view.querySelector('#p-prev').hidden = view.querySelector('#p-next').hidden = !per.mes;
     view.querySelectorAll('[data-tipo]').forEach((b) => b.setAttribute('aria-pressed', b.dataset.tipo === lf.tipo));
     const nf = [lf.q, lf.cat, lf.conta, lf.forma].filter(Boolean).length;
     const fn = view.querySelector('#f-n'); fn.textContent = nf; fn.hidden = !nf;
     const qs = new URLSearchParams({ por: 'pagamento', de: per.de, ate: per.ate, q: lf.q, categoria: lf.cat, conta_id: lf.conta, forma: lf.forma });
     if (lf.tipo !== 'todos') qs.set('tipo', lf.tipo);
-    const xq = new URLSearchParams(qs); if (lf.sit) xq.set('situacao', lf.sit);
+    if (lf.sit === 'aberto') qs.set('status', 'pendente');
+    const xq = new URLSearchParams(qs); if (lf.sit && lf.sit !== 'aberto') xq.set('situacao', lf.sit);
     view.querySelector('#xls').href = '/api/lancamentos/exportar?' + xq;
     const todos = await get('/lancamentos?' + qs);
     const hoje = today();
@@ -370,7 +374,7 @@ export async function lancamentos(view, { params }) {
         <span class="fx-ico">${ico}</span><span class="fx-ring" style="--p:${pct}"><span>${pct}%</span></span>
         <span class="fx-k">${label}</span><span class="fx-v ${ambos && v < 0 ? 'neg' : ''}">${brl(v)}</span><span class="fx-s">${rows.length} lançamento(s) · ${sub}</span></button>`;
     }).join('');
-    const rows = grupo(lf.sit);
+    const rows = grupo(lf.sit === 'aberto' ? '' : lf.sit);
     const quem = (l) => l.funcionario_nome || l.pessoa_nome || l.socio_nome || '';
     view.querySelector('#lst').innerHTML = table([
       { label: 'Descrição', html: (l) => `<div class="t1">${esc(l.descricao)}</div><div class="t2">${l.tipo === 'entrada' ? '<span class="pos">Entrada</span>' : '<span class="neg">Saída</span>'}${l.conta_fixa_id ? ' · <span class="pill info">Conta fixa</span>' : ''}${l.pago_socio_nome ? ` · pago por ${esc(l.pago_socio_nome)} (${l.pago_socio_modo === 'aporte' ? 'aporte' : 'a restituir'})` : ''}</div>` },
@@ -400,10 +404,11 @@ export async function lancamentos(view, { params }) {
   view.querySelectorAll('[data-per]').forEach((b) => (b.onclick = () => {
     const k = b.dataset.per;
     if (k === 'custom') { const c = view.querySelector('#p-custom'); c.hidden = false; view.querySelector('#p-de').value = lf.de || periodo().de; view.querySelector('#p-ate').value = lf.ate || periodo().ate; return; }
+    if (lf.sit === 'aberto') lf.sit = '';
     Object.assign(lf, k === 'passado' ? { per: 'mes', off: -1 } : k === 'proximo' ? { per: 'mes', off: 1 } : k === 'mes' ? { per: 'mes', off: 0 } : { per: k });
     fecharMenu(); re();
   }));
-  view.querySelector('#p-ok').onclick = () => { Object.assign(lf, { per: 'custom', de: view.querySelector('#p-de').value, ate: view.querySelector('#p-ate').value }); fecharMenu(); re(); };
+  view.querySelector('#p-ok').onclick = () => { if (lf.sit === 'aberto') lf.sit = ''; Object.assign(lf, { per: 'custom', de: view.querySelector('#p-de').value, ate: view.querySelector('#p-ate').value }); fecharMenu(); re(); };
   view.querySelector('#p-prev').onclick = () => { lf.off--; re(); };
   view.querySelector('#p-next').onclick = () => { lf.off++; re(); };
   view.querySelector('#f-tog').onclick = (e) => { lf.filtros = !lf.filtros; view.querySelector('#f-adv').hidden = !lf.filtros; e.currentTarget.setAttribute('aria-expanded', String(lf.filtros)); if (lf.filtros) view.querySelector('#q').focus(); };

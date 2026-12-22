@@ -1,6 +1,9 @@
 import { get, esc, brl, num, dt, can, state, barChart, MESES, CATEG, icon, today, table, fail } from '../core.js';
 import { setCrumbs } from '../main.js';
 
+// cartão do painel: com href, o cartão inteiro abre o relatório de onde o número veio
+const kpi = ({ k, v, s = '', href = '', cls = '', neg = false }) => `<div class="kpi ${cls} ${href ? 'kpi-go' : ''}"><div class="k">${href ? `<a class="kpi-a" href="${esc(href)}"><span>${k}</span><i aria-hidden="true">›</i></a>` : k}</div><div class="v ${neg ? 'neg' : ''}">${v}</div>${s ? `<div class="s">${s}</div>` : ''}</div>`;
+
 const MES_CURTO = (m) => `${MESES[Number(m.slice(5)) - 1]}/${m.slice(2, 4)}`;
 // variação contra o mês anterior, em texto curto
 function delta(atual, antes, rotulo) {
@@ -24,6 +27,13 @@ export async function render(view) {
   const totFaixaInv = verCusto ? d.estoque.faixas.reduce((a, x) => a + (x.investido || 0), 0) || 1 : 1;
   const FAIXA_COR = ['f0', 'f1', 'f2', 'f3'];
   const p = d.preparacao;
+  const hoje = today();
+  const vendasDe = (de, ate) => (can('vendas') ? `#/vendas?de=${de}&ate=${ate}` : '');
+  const vendasMes = vendasDe(hoje.slice(0, 8) + '01', hoje);
+  const relEst = can('relatorios') ? '#/relatorios?aba=estoque' : can('estoque') ? '#/estoque?status=estoque' : '';
+  const tv = d.tempo_vender;
+  const mesHref = (m) => (verCusto ? `#/lucro?mes=${m}` : vendasDe(`${m}-01`, `${m}-${new Date(m.slice(0, 4), m.slice(5), 0).getDate()}`));
+  const lucroHref = (o) => `#/lucro?${new URLSearchParams(o)}`;
   const at = d.atencao;
   const atItem = (k, titulo, dica, cls, href) => {
     const a = at[k];
@@ -38,10 +48,10 @@ export async function render(view) {
     <div class="acts">${can('estoque') ? `<a class="btn ghost" href="#/estoque/novo">${icon('plus')}Cadastrar veículo</a>` : ''}${can('vendas') ? `<a class="btn" href="#/vendas/nova">${icon('sale')}Nova venda</a>` : ''}</div></div>
 
   <div class="grid g4">
-    <div class="kpi dark"><div class="k">Faturamento no mês</div><div class="v">${brl(d.mes.valor)}</div><div class="s">${delta(d.mes.valor, d.anterior.valor, antRot)}</div></div>
-    ${verCusto ? `<div class="kpi"><div class="k">Lucro bruto no mês</div><div class="v ${d.mes.lucro < 0 ? 'neg' : ''}">${brl(d.mes.lucro)}</div><div class="s">${margem != null ? `Margem ${num(margem, 1)}% · ` : ''}${delta(d.mes.lucro, d.anterior.lucro, antRot)}</div></div>` : ''}
-    <div class="kpi"><div class="k">Veículos vendidos no mês</div><div class="v">${d.mes.qtd}</div><div class="s">Ticket médio ${brl(d.mes.ticket)} · ${delta(d.mes.qtd, d.anterior.qtd, antRot)}</div></div>
-    <div class="kpi"><div class="k">Tempo médio para vender</div><div class="v">${d.tempo_vender.vendas ? `${num(d.tempo_vender.dias)} dias` : '–'}</div><div class="s">${d.tempo_vender.vendas ? `Da entrada à venda · ${d.tempo_vender.vendas} venda(s) em 12 meses` : 'Sem vendas nos últimos 12 meses'}</div></div>
+    ${kpi({ k: 'Faturamento no mês', v: brl(d.mes.valor), s: delta(d.mes.valor, d.anterior.valor, antRot), href: vendasMes, cls: 'dark' })}
+    ${verCusto ? kpi({ k: 'Lucro bruto no mês', v: brl(d.mes.lucro), neg: d.mes.lucro < 0, s: `${margem != null ? `Margem ${num(margem, 1)}% · ` : ''}${delta(d.mes.lucro, d.anterior.lucro, antRot)}`, href: '#/lucro' }) : ''}
+    ${kpi({ k: 'Veículos vendidos no mês', v: d.mes.qtd, s: `Ticket médio ${brl(d.mes.ticket)} · ${delta(d.mes.qtd, d.anterior.qtd, antRot)}`, href: vendasMes })}
+    ${kpi({ k: 'Tempo médio para vender', v: tv.vendas ? `${num(tv.dias)} dias` : '–', s: tv.vendas ? `Da entrada à venda · ${tv.vendas} venda(s) em 12 meses` : 'Sem vendas nos últimos 12 meses', href: can('relatorios') ? `#/relatorios?aba=vendas&de=${tv.de}&ate=${tv.ate}` : vendasDe(tv.de, tv.ate) })}
   </div>
 
   ${can('estoque') ? `<section class="card att" style="margin-top:18px"><div class="card-h"><h2>Pede atenção</h2><span class="muted">${totalAt ? 'O que está atrasando a venda dos carros. Clique para ver quais.' : 'Tudo em ordem no estoque.'}</span></div>
@@ -54,14 +64,14 @@ export async function render(view) {
     </div></section>` : ''}
 
   <div class="grid g4" style="margin-top:18px">
-    <div class="kpi"><div class="k">Veículos em estoque</div><div class="v">${d.estoque.qtd}</div><div class="s">${d.estoque.por_categoria.map((c) => `${c.qtd} ${CATEG[c.categoria].toLowerCase()}${c.qtd === 1 ? '' : 's'}`).join(' · ').replace('bike elétricas', 'bikes elétricas')}</div></div>
-    ${d.estoque.investido != null ? `<div class="kpi"><div class="k">Capital investido em estoque</div><div class="v">${brl(d.estoque.investido)}</div><div class="s">Compra + custos · anunciado ${brl(d.estoque.anunciado)}</div></div>` : ''}
-    <div class="kpi"><div class="k">Tempo médio no pátio</div><div class="v">${num(d.estoque.tempo_medio)} dias</div><div class="s">${d.parados.length ? `${at.parados.qtd} veículo(s) acima de 60 dias` : 'Nenhum veículo acima de 60 dias'}</div></div>
-    ${f ? `<div class="kpi"><div class="k">Saldo em caixa e bancos</div><div class="v ${f.saldo < 0 ? 'neg' : ''}">${brl(f.saldo)}</div><div class="s">${f.vencidos ? `<a class="linkbtn" href="#/lancamentos?status=vencido">${f.vencidos} lançamento(s) vencido(s)</a>` : 'Nenhum lançamento vencido'}</div></div>
-    <div class="kpi"><div class="k">A receber em 7 dias</div><div class="v">${brl(f.receber7)}</div><div class="s">Inclui vencidos</div></div>
-    <div class="kpi"><div class="k">A pagar em 7 dias</div><div class="v">${brl(f.pagar7)}</div><div class="s">Inclui vencidos</div></div>` : ''}
-    ${can('leads') ? `<div class="kpi"><div class="k">Leads novos do site</div><div class="v">${d.leads_novos}</div><div class="s"><a class="linkbtn" href="#/leads">Ver leads</a></div></div>` : ''}
-    <div class="kpi"><div class="k">Documentos aguardando assinatura</div><div class="v">${d.docs_pendentes}</div><div class="s"><a class="linkbtn" href="#/documentos">Ver documentos</a></div></div>
+    ${kpi({ k: 'Veículos em estoque', v: d.estoque.qtd, s: d.estoque.por_categoria.map((c) => `${c.qtd} ${CATEG[c.categoria].toLowerCase()}${c.qtd === 1 ? '' : 's'}`).join(' · ').replace('bike elétricas', 'bikes elétricas'), href: can('estoque') ? '#/estoque?status=estoque' : '' })}
+    ${d.estoque.investido != null ? kpi({ k: 'Capital investido em estoque', v: brl(d.estoque.investido), s: `Compra + custos · anunciado ${brl(d.estoque.anunciado)}`, href: relEst }) : ''}
+    ${kpi({ k: 'Tempo médio no pátio', v: `${num(d.estoque.tempo_medio)} dias`, s: d.parados.length ? `${at.parados.qtd} veículo(s) acima de 60 dias` : 'Nenhum veículo acima de 60 dias', href: relEst })}
+    ${f ? kpi({ k: 'Saldo em caixa e bancos', v: brl(f.saldo), neg: f.saldo < 0, s: f.vencidos ? `<a class="linkbtn" href="#/lancamentos?status=vencido">${f.vencidos} lançamento(s) vencido(s)</a>` : 'Nenhum lançamento vencido', href: '#/financeiro' })
+      + kpi({ k: 'A receber em 7 dias', v: brl(f.receber7), s: 'Inclui vencidos', href: `#/lancamentos?tipo=entrada&aberto=${f.ate7}` })
+      + kpi({ k: 'A pagar em 7 dias', v: brl(f.pagar7), s: 'Inclui vencidos', href: `#/lancamentos?tipo=saida&aberto=${f.ate7}` }) : ''}
+    ${can('leads') ? kpi({ k: 'Leads novos do site', v: d.leads_novos, s: 'Ver leads', href: '#/leads' }) : ''}
+    ${kpi({ k: 'Documentos aguardando assinatura', v: d.docs_pendentes, s: 'Ver documentos', href: can('documentos') ? '#/documentos' : '' })}
   </div>
 
   ${can('financeiro') ? '<section class="card cg" id="cg" style="margin-top:18px"></section>' : ''}
@@ -71,7 +81,7 @@ export async function render(view) {
       ${barChart(d.meses.map((m) => ({ label: MESES[Number(m.mes.slice(5)) - 1], v: m.valor, tip: `${MES_CURTO(m.mes)}: ${brl(m.valor)} · ${m.qtd} venda(s)${m.lucro != null ? ' · lucro ' + brl(m.lucro) : ''}` })))}
       <details style="margin-top:14px"><summary class="muted" style="cursor:pointer;font-size:13px">Ver em tabela</summary>
         <table class="tbl" style="margin-top:10px"><thead><tr><th>Mês</th><th class="num">Vendas</th><th class="num">Faturamento</th>${verCusto ? '<th class="num">Lucro bruto</th>' : ''}</tr></thead>
-        <tbody>${d.meses.map((m) => `<tr><td>${MESES[Number(m.mes.slice(5)) - 1]}/${m.mes.slice(0, 4)}</td><td class="num">${m.qtd}</td><td class="num">${brl(m.valor)}</td>${m.lucro != null ? `<td class="num">${brl(m.lucro)}</td>` : ''}</tr>`).join('')}</tbody></table></details>
+        <tbody>${d.meses.map((m) => `<tr><td>${m.qtd && mesHref(m.mes) ? `<a class="linkbtn" href="${mesHref(m.mes)}">${MESES[Number(m.mes.slice(5)) - 1]}/${m.mes.slice(0, 4)}</a>` : `${MESES[Number(m.mes.slice(5)) - 1]}/${m.mes.slice(0, 4)}`}</td><td class="num">${m.qtd}</td><td class="num">${brl(m.valor)}</td>${m.lucro != null ? `<td class="num">${brl(m.lucro)}</td>` : ''}</tr>`).join('')}</tbody></table></details>
     </section>
     <section class="card"><h2>Idade do estoque</h2>
       <div class="agebar" role="img" aria-label="${esc(d.estoque.faixas.map((x) => `${x.nome}: ${x.qtd}`).join('; '))}">${d.estoque.faixas.map((x, i) => (verCusto ? x.investido : x.qtd) ? `<i class="${FAIXA_COR[i]}" style="width:${((verCusto ? x.investido : x.qtd) / (verCusto ? totFaixaInv : totFaixaQtd)) * 100}%" data-tip="${esc(x.nome)}: ${x.qtd} veículo(s)${verCusto ? ' · ' + brl(x.investido) : ''}"></i>` : '').join('')}</div>
@@ -89,7 +99,7 @@ export async function render(view) {
     </section>
     <section class="card"><div class="card-h"><h2>Vendedores no mês</h2>${can('relatorios') ? '<a class="linkbtn" href="#/relatorios">Relatórios</a>' : ''}</div>
       ${d.ranking.length ? `<div class="tbl-wrap"><table class="tbl"><thead><tr><th>#</th><th>Vendedor</th><th class="num">Vendas</th><th class="num">Faturamento</th>${verCusto ? '<th class="num">Lucro bruto</th>' : ''}</tr></thead><tbody>
-      ${d.ranking.map((g, i) => `<tr><td><span class="rank r${i + 1}">${i + 1}</span></td><td>${esc(g.nome)}</td><td class="num">${g.qtd}</td><td class="num">${brl(g.valor)}</td>${verCusto ? `<td class="num">${brl(g.lucro)}</td>` : ''}</tr>`).join('')}
+      ${d.ranking.map((g, i) => `<tr><td><span class="rank r${i + 1}">${i + 1}</span></td><td>${verCusto ? `<a class="linkbtn" href="${esc(lucroHref({ mes: hoje.slice(0, 7), vendedor: g.nome }))}">${esc(g.nome)}</a>` : esc(g.nome)}</td><td class="num">${g.qtd}</td><td class="num">${brl(g.valor)}</td>${verCusto ? `<td class="num">${brl(g.lucro)}</td>` : ''}</tr>`).join('')}
       </tbody></table></div>` : '<div class="empty">Nenhuma venda com vendedor neste mês.</div>'}
     </section>
   </div>
@@ -97,7 +107,7 @@ export async function render(view) {
   <div class="grid g2" style="margin-top:18px">
     <section class="card"><div class="card-h"><h2>${verCusto ? 'Modelos que mais dão lucro' : 'Modelos que mais vendem'}</h2><span class="muted">últimos 12 meses</span></div>
       ${d.modelos.length ? `<div class="tbl-wrap"><table class="tbl"><thead><tr><th>Modelo</th><th class="num">Vendidos</th>${verCusto ? '<th class="num">Lucro total</th><th class="num">Lucro médio</th>' : '<th class="num">Faturamento</th>'}<th class="num">Dias p/ vender</th></tr></thead><tbody>
-      ${d.modelos.map((m) => `<tr><td>${esc(m.modelo)}</td><td class="num">${m.qtd}</td>${verCusto ? `<td class="num ${m.lucro < 0 ? 'neg' : ''}">${brl(m.lucro)}</td><td class="num">${brl(m.lucro_medio)}</td>` : `<td class="num">${brl(m.valor)}</td>`}<td class="num">${m.dias}</td></tr>`).join('')}
+      ${d.modelos.map((m) => `<tr><td>${verCusto ? `<a class="linkbtn" href="${esc(lucroHref({ de: tv.de, ate: tv.ate, modelo: m.modelo }))}">${esc(m.modelo)}</a>` : esc(m.modelo)}</td><td class="num">${m.qtd}</td>${verCusto ? `<td class="num ${m.lucro < 0 ? 'neg' : ''}">${brl(m.lucro)}</td><td class="num">${brl(m.lucro_medio)}</td>` : `<td class="num">${brl(m.valor)}</td>`}<td class="num">${m.dias}</td></tr>`).join('')}
       </tbody></table></div>` : '<div class="empty">Nenhuma venda nos últimos 12 meses.</div>'}
     </section>
     <section class="card"><div class="card-h"><h2>Últimas vendas do mês</h2>${can('vendas') ? '<a class="linkbtn" href="#/vendas">Vendas</a>' : ''}</div>
@@ -106,6 +116,12 @@ export async function render(view) {
       </tbody></table></div>` : '<div class="empty">Nenhuma venda registrada neste mês.</div>'}
     </section>
   </div>`;
+  // barras do gráfico: abrem o mês clicado (no teclado, os mesmos links estão em "Ver em tabela")
+  const graf = view.querySelector('.chart');
+  if (graf) {
+    graf.classList.add('go');
+    graf.querySelectorAll('.col').forEach((c, i) => (c.onclick = () => { const h = mesHref(d.meses[i].mes); if (h) location.hash = h; }));
+  }
   const cg = view.querySelector('#cg');
   if (cg) capitalGiro(cg).catch(fail);
 }
