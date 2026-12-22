@@ -4,7 +4,9 @@ import { setCrumbs } from '../main.js';
 const st = { aba: 'vendas', de: monthStart(), ate: today() };
 const PRESETS = [['Este mês', () => [monthStart(), today()]], ['Mês passado', () => [monthStart(-1), monthEnd(-1)]], ['Últimos 3 meses', () => [monthStart(-2), today()]], ['Este ano', () => [today().slice(0, 4) + '-01-01', today()]]];
 
-export async function render(view) {
+export async function render(view, { params = {} } = {}) {
+  if (['vendas', 'financeiro', 'estoque'].includes(params.aba)) st.aba = params.aba;
+  if (params.de && params.ate) Object.assign(st, { de: params.de, ate: params.ate });
   setCrumbs('Relatórios');
   view.innerHTML = `<div class="ph"><div><p class="eyebrow">FINANCEIRO</p><h1>Relatórios</h1><p>Vendas, resultado financeiro e estoque. Exporte em PDF ou planilha (CSV).</p></div>
     <div class="acts"><button class="btn ghost" id="csv">${icon('csv')}Exportar CSV</button><button class="btn black" id="pdf">${icon('pdf')}Gerar PDF</button></div></div>
@@ -39,7 +41,7 @@ function vendasHtml(r) {
     <div class="kpi"><div class="k">Ticket médio</div><div class="v">${brl(r.ticket)}</div></div>
     <div class="kpi"><div class="k">Tempo médio até a venda</div><div class="v">${num(r.tempo_medio)} dias</div></div></div>
   <section class="card" style="margin-top:18px"><h2>Vendas no período</h2>${table([
-    { label: 'Data', html: (l) => dt(l.data) }, { label: 'Veículo', html: (l) => `<div class="t1">${esc(l.veiculo)}</div><div class="t2">${CATEG[l.categoria]} · ${esc(l.placa || '')}</div>` },
+    { label: 'Data', html: (l) => dt(l.data) }, { label: 'Veículo', html: (l) => `<a class="linkbtn" href="#/venda/${l.id}">${esc(l.veiculo)}</a><div class="t2">${CATEG[l.categoria]} · ${esc(l.placa || '')}</div>` },
     { label: 'Cliente', key: 'cliente' }, { label: 'Vendedor', key: 'vendedor' }, { label: 'Venda', num: true, html: (l) => brl(l.valor) }, { label: 'Compra + custos', num: true, html: (l) => brl(l.compra + l.custos) },
     { label: 'Comissão', num: true, html: (l) => brl(l.comissao) }, { label: 'Lucro', num: true, html: (l) => `<strong class="${l.lucro < 0 ? 'neg' : ''}">${brl(l.lucro)}</strong>` }, { label: 'Dias', num: true, key: 'dias' },
   ], r.linhas, { empty: 'Nenhuma venda no período.', foot: r.linhas.length ? ['Total', `${r.qtd} veículos`, '', '', brl(t.valor), brl(t.compra + t.custos), brl(t.comissao), brl(t.lucro), ''] : null })}</section>
@@ -90,7 +92,7 @@ function estHtml(r) {
   <section class="card" style="margin-top:18px"><h2>Veículos em estoque</h2>${table([
     { label: 'Veículo', html: (v) => `<a class="linkbtn" href="#/veiculo/${v.id}">${esc(vdesc(v))}</a><div class="t2">${CATEG[v.categoria]} · ${v.ano_fab || ''}/${v.ano_mod || ''} · ${esc(v.placa || '')}</div>` },
     { label: 'Situação', html: (v) => statusVeic(v.status) }, { label: 'Dias', num: true, html: (v) => `<span class="pill ${v.dias_patio > 90 ? 'bad' : v.dias_patio > 60 ? 'warn' : ''}">${v.dias_patio}</span>` },
-    { label: 'Custo total', num: true, html: (v) => brl(v.custo_total) }, { label: 'Anunciado', num: true, html: (v) => brl(v.preco_venda) }, { label: 'FIPE', num: true, html: (v) => brl(v.fipe_valor) },
+    { label: 'Custo total', num: true, html: (v) => brl(v.custo_total) }, { label: 'Capital da loja', num: true, html: (v) => `<strong>${brl(v.capital)}</strong>` }, { label: 'Anunciado', num: true, html: (v) => brl(v.preco_venda) }, { label: 'FIPE', num: true, html: (v) => brl(v.fipe_valor) },
     { label: '% FIPE', num: true, html: (v) => pct(v.fipe_pct) }, { label: 'Margem', num: true, html: (v) => `<span class="${v.margem < 0 ? 'neg' : ''}">${brl(v.margem)}</span>` },
-  ], r.linhas, { empty: 'Estoque vazio.', foot: r.linhas.length ? ['Total', '', '', brl(t.investido), brl(t.anunciado), brl(t.fipe), '', brl(t.anunciado - t.investido)] : null })}</section>`;
+  ], r.linhas, { empty: 'Estoque vazio.', foot: r.linhas.length ? ['Total', '', '', brl(r.linhas.reduce((a, v) => a + v.custo_total, 0)), brl(t.investido), brl(t.anunciado), brl(t.fipe), '', brl(t.anunciado - t.investido)] : null })}</section>`;
 }

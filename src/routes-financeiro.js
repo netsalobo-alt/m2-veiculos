@@ -32,7 +32,7 @@ function relVendas(de, ate) {
   const linhas = rows.map((s) => {
     const v = enrich(db.prepare('SELECT * FROM veiculos WHERE id=?').get(s.veiculo_id));
     const lucro = s.valor_venda - v.custo_total - (s.comissao_valor || 0);
-    return { id: s.id, data: s.data_venda, veiculo: descVeiculo(v), modelo: [v.marca, v.modelo].filter(Boolean).join(' '), placa: v.placa, categoria: v.categoria, cliente: s.cliente, vendedor: s.vendedor || '', valor: s.valor_venda, compra: v.valor_compra, custos: v.custos_total, comissao: s.comissao_valor || 0, lucro, dias: v.dias_patio, fipe: v.fipe_valor };
+    return { id: s.id, veiculo_id: v.id, origem: v.origem || 'compra', data_entrada: v.data_entrada, data: s.data_venda, veiculo: descVeiculo(v), modelo: [v.marca, v.modelo].filter(Boolean).join(' '), placa: v.placa, categoria: v.categoria, cliente: s.cliente, vendedor: s.vendedor || '', valor: s.valor_venda, compra: v.valor_compra, custos: v.custos_total, comissao: s.comissao_valor || 0, lucro, dias: v.dias_patio, fipe: v.fipe_valor };
   });
   const tot = linhas.reduce((a, l) => ({ valor: a.valor + l.valor, compra: a.compra + l.compra, custos: a.custos + l.custos, comissao: a.comissao + l.comissao, lucro: a.lucro + l.lucro, dias: a.dias + l.dias }), { valor: 0, compra: 0, custos: 0, comissao: 0, lucro: 0, dias: 0 });
   const agrupa = (key) => Object.values(linhas.reduce((m, l) => {
@@ -505,7 +505,7 @@ module.exports = function (api, can) {
         faixas: est.faixas.map((f) => ({ nome: f.nome, qtd: f.qtd, investido: verCusto ? f.investido : null })) },
       mes: { qtd: vm.qtd, valor: vm.total.valor, lucro: verCusto ? vm.total.lucro : null, ticket: vm.ticket, custo: verCusto ? vm.total.compra + vm.total.custos : null },
       anterior: { mes: ant.mes, qtd: ant.qtd, valor: ant.valor, lucro: ant.lucro },
-      tempo_vender: { dias: v12.tempo_medio, vendas: v12.qtd },
+      tempo_vender: { dias: v12.tempo_medio, vendas: v12.qtd, de: ymd(d12), ate: today() },
       meses, parados, antigos, atencao, ranking, modelos,
       preparacao: require('./routes-preparacao').indicadores(req.user.id),
       ultimas: vm.linhas.slice(-5).reverse().map((l) => ({ id: l.id, data: l.data, veiculo: l.veiculo, cliente: l.cliente, valor: l.valor })),
@@ -515,8 +515,9 @@ module.exports = function (api, can) {
     if (req.user.perms.includes('financeiro')) {
       const contas = saldoContas();
       const em7 = new Date(); em7.setDate(em7.getDate() + 7);
-      const lim = em7.toISOString().slice(0, 10);
+      const lim = ymd(em7);
       out.financeiro = {
+        ate7: lim,
         saldo: contas.reduce((a, c) => a + c.saldo, 0),
         pagar7: db.prepare("SELECT COALESCE(SUM(valor),0) t FROM lancamentos WHERE tipo='saida' AND status='pendente' AND vencimento<=?").get(lim).t,
         receber7: db.prepare("SELECT COALESCE(SUM(valor),0) t FROM lancamentos WHERE tipo='entrada' AND status='pendente' AND vencimento<=?").get(lim).t,
@@ -552,6 +553,14 @@ module.exports = function (api, can) {
       ],
     });
     res.json(r);
+  });
+
+  // lucro bruto aberto: cada venda com os custos lançados no veículo (detalhe do cartão do painel)
+  api.get('/relatorios/lucro', can('custos'), (req, res) => {
+    const [de, ate] = periodo(req);
+    const r = relVendas(de, ate);
+    const custos = db.prepare('SELECT id, data, categoria, descricao, fornecedor, valor FROM veiculo_custos WHERE veiculo_id=? ORDER BY data, id');
+    res.json({ de, ate, qtd: r.qtd, total: r.total, linhas: r.linhas.map((l) => ({ ...l, custos_itens: custos.all(l.veiculo_id) })) });
   });
 
   api.get('/relatorios/financeiro', can('relatorios'), async (req, res) => {

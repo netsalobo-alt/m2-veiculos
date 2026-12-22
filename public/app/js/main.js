@@ -34,6 +34,7 @@ const NAV = [
 // rota -> [módulo, função]
 const ROUTES = [
   [/^\/?$/, 'dashboard', 'render'],
+  [/^\/lucro$/, 'lucro', 'render'],
   [/^\/estoque$/, 'estoque', 'list'],
   [/^\/estoque\/novo$/, 'estoque', 'novo'],
   [/^\/preparacao$/, 'preparacao', 'render'],
@@ -163,7 +164,7 @@ async function route() {
     const m = path.match(re);
     if (!m) continue;
     document.querySelectorAll('.side a[data-page]').forEach((a) => a.toggleAttribute('aria-current', false));
-    const navPage = { estoque: 'estoque', vendas: 'vendas', pessoas: 'pessoas', documentos: 'documentos', modelos: 'modelos', leads: 'leads', usuarios: 'usuarios', config: 'config', site: 'site', socios: 'socios', relatorios: 'relatorios', dashboard: 'dashboard', contasfixas: 'contasfixas', funcionarios: 'funcionarios', dre: 'dre', preparacao: 'preparacao', avaliacoes: 'avaliacoes', distratos: 'distratos', fiscal: fn === 'operacoes' ? 'fiscalops' : 'fiscal' }[mod] || (fn === 'fluxo' ? 'financeiro' : 'lancamentos');
+    const navPage = { estoque: 'estoque', vendas: 'vendas', pessoas: 'pessoas', documentos: 'documentos', modelos: 'modelos', leads: 'leads', usuarios: 'usuarios', config: 'config', site: 'site', socios: 'socios', relatorios: 'relatorios', dashboard: 'dashboard', lucro: 'dashboard', contasfixas: 'contasfixas', funcionarios: 'funcionarios', dre: 'dre', preparacao: 'preparacao', avaliacoes: 'avaliacoes', distratos: 'distratos', fiscal: fn === 'operacoes' ? 'fiscalops' : 'fiscal' }[mod] || (fn === 'fluxo' ? 'financeiro' : 'lancamentos');
     const a = document.querySelector(`.side a[data-page="${navPage}"]`);
     if (a) a.setAttribute('aria-current', 'page');
     view.innerHTML = '<div class="empty">Carregando…</div>';

@@ -16,7 +16,7 @@ const deTerceiro = (v) => ['consignado', 'intermediacao'].includes(v.origem);
 
 // ------------------------------------------------------------------ lista
 export async function list(view, { params = {} } = {}) {
-  if (params.status !== undefined) listState.status = params.status;
+  if (params.status !== undefined) Object.assign(listState, { status: params.status, categoria: '', origem: '', q: '' });
   setCrumbs('Estoque');
   view.innerHTML = `<div class="ph"><div><p class="eyebrow">COMERCIAL</p><h1>Estoque</h1><p>Carros, motos e bikes elétricas: compra, custos, FIPE e tempo no pátio.</p></div>
     <div class="acts">${can('estoque') ? `<button class="btn ghost" id="fipe-all">${icon('refresh')}Atualizar FIPE do estoque</button>` : ''}<a class="btn" href="#/estoque/novo">${icon('plus')}Cadastrar veículo</a></div></div>
@@ -425,6 +425,10 @@ export async function detail(view, { id, params }) {
     onSubmit: async (d) => { await put('/veiculos/' + v.id, clean(d)); await salvarFipePlaca(v.id, d); toast('Dados salvos.'); detail(view, { id, params: {} }); },
   });
   view.querySelector('#b-edit').onclick = editar;
+  if (params.editar) { // veio de um atalho "corrigir": abre o formulário uma vez só
+    history.replaceState(null, '', `#/veiculo/${id}`);
+    editar();
+  }
   view.querySelector('#b-dup').onclick = () => duplicar(v);
   const reload = () => detail(view, { id, params: {} });
   const tab = view.querySelector('#tab');
